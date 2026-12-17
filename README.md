@@ -39,7 +39,8 @@ after a change; without it (or with `--no-aec`) the listener uses the plain mic 
 
 ## Voice: Kokoro
 
-Replies are spoken by Kokoro (Kokoro-82M, local, voice `af_heart`). `quack/kokoro_speaker.py` keeps the model
+Replies are spoken by Kokoro (Kokoro-82M, local, voice `af_heart`), played directly so the voice keeps its warmth;
+the echo cancellation removes it from the mic all the same. `quack/kokoro_speaker.py` keeps the model
 loaded and speaks sentence by sentence, so a reply starts about one second after Claude finishes. It runs in its
 own venv (`~/.venvs/kokoro`), listens on `~/.cache/quack/kokoro.sock` and quits after 30 minutes without work.
 Without Kokoro, macOS `say` speaks instead.
@@ -101,6 +102,8 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[voice] cut_text` | `"The rest is on screen."` | ...and end with this |
 | `[voice] music_volume` | `0.25` | Apple Music or Spotify volume while a reply is spoken, as a share |
 | `[voice] say_voice` | `"Ava (Premium)"` | macOS `say` voice when Kokoro is missing |
+| `[voice] gain` | `2.0` | louder or softer voice; peaks are kept from distorting |
+| `[voice] playback` | `"direct"` | `"aec"`: play through the echo canceller's output (quieter, thinner, like a call) |
 | `[voice] kokoro_idle_min` | `30` | the Kokoro speaker quits after this many idle minutes |
 | `[listen] language` | `""` | `""` detects; `"en"` or `"nl"` forces a language |
 | `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon |

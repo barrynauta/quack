@@ -27,6 +27,12 @@ import config  # noqa: E402  quack/config.py, next to this file
 VOICE = config.get("voice", "kokoro_voice", "af_heart", env="QUACK_VOICE")
 SPEED = config.get("voice", "speed", 1.0, env="QUACK_SPEED")
 IDLE_S = config.get("voice", "kokoro_idle_min", 30) * 60
+# "direct": afplay, the plain voice; macOS voice processing still removes it from the mic. "aec": play through
+# quack-audio's voice-processing output, which sounds quieter and thinner (the call sound).
+PLAYBACK = config.get("voice", "playback", "direct")
+# Kokoro peaks at about a third of full scale, and macOS lowers other sound a little while voice processing runs:
+# make it louder. The peak is kept under full scale, so loud sentences do not distort.
+GAIN = config.get("voice", "gain", 2.0)
 SR = 24000
 
 
@@ -86,7 +92,10 @@ class Speaker:
                     audio = part.audio
                     if audio is None:
                         continue
-                    pcm = (audio.numpy().clip(-1, 1) * 32767).astype("int16").tobytes()
+                    samples = audio.numpy()
+                    peak = float(abs(samples).max()) or 1.0
+                    samples = samples * min(GAIN, 0.95 / peak)
+                    pcm = (samples.clip(-1, 1) * 32767).astype("int16").tobytes()
                     path = self.tmp / f"{gen}-{i}.wav"
                     with wave.open(str(path), "wb") as w:
                         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm)
@@ -95,7 +104,7 @@ class Speaker:
                             break
                         PLAYING.touch()
                         self.player = None
-                        if not AUDIO_SOCK.exists():
+                        if PLAYBACK == "direct" or not AUDIO_SOCK.exists():
                             self.player = subprocess.Popen(["afplay", str(path)])
                     if self.player:
                         self.player.wait()

@@ -9,6 +9,8 @@ max_chars = 450               # longer replies are cut at the last full sentence
 cut_text = "The rest is on screen."
 music_volume = 0.25           # Apple Music or Spotify volume while a reply is spoken, as a share of its volume
 say_voice = "Ava (Premium)"   # macOS say voice, used when Kokoro is not installed
+gain = 2.0                    # louder or softer voice (peaks are kept from distorting)
+playback = "direct"           # "aec": through the echo canceller's output (quieter, thinner)
 kokoro_idle_min = 30          # the Kokoro speaker quits after this many minutes without work
 
 [listen]
