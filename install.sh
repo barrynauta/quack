@@ -39,14 +39,18 @@ action, path, command = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 data = json.loads(path.read_text()) if path.exists() else {}
 stop = data.setdefault("hooks", {}).setdefault("Stop", [])
 ours = lambda h: "quack/hooks/speak.py" in h.get("command", "")
-present = any(ours(h) for group in stop for h in group.get("hooks", []))
-if action == "add" and present:
+found = [h for group in stop for h in group.get("hooks", []) if ours(h)]
+present = bool(found)
+if action == "add" and present and all(h.get("command") == command for h in found):
     print("already there"); sys.exit(0)
 if action == "remove" and not present:
     print("not there"); sys.exit(0)
 if path.exists():
     shutil.copy(path, f"{path}.bak-quack-{time.strftime('%Y%m%d-%H%M%S')}")
-if action == "add":
+if action == "add" and present:  # the clone moved: point the hook at this one
+    for h in found:
+        h["command"] = command
+elif action == "add":
     stop.append({"hooks": [{"type": "command", "command": command, "timeout": 10}]})
 else:
     for group in stop:
@@ -54,7 +58,7 @@ else:
     data["hooks"]["Stop"] = [g for g in stop if g.get("hooks")]
 path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(json.dumps(data, indent=2) + "\n")
-print("added" if action == "add" else "removed")
+print(("updated to this folder" if present else "added") if action == "add" else "removed")
 EOF
 }
 
