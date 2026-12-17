@@ -39,7 +39,11 @@ LEARN_S = 1.5  # at the start of each reply, learn the echo level from every fra
 # A barge-in of one or two words is almost always our own voice misheard ("Do-do", "Listener lock"),
 # unless it is one of these
 SHORT_BARGE_OK = {"stop", "wait", "stop it", "stop talking", "hold on", "pause", "enough", "ok stop", "okay stop",
-                  "pause listening", "stop listening"}
+                  "pause listening", "stop listening",
+                  # short answers to a question in the reply ("say start when you are ready"): the reply contains
+                  # the word, so without this list they looked like our own voice and were dropped
+                  "yes", "no", "yes please", "no thanks", "go", "go ahead", "start", "done", "later", "ok", "okay",
+                  "next", "again", "continue"}
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
 MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content
@@ -417,7 +421,7 @@ def run(args) -> None:
         if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
             log(f"(dropped, Whisper's hint words) {text}")
             continue
-        if is_echo(text):
+        if n not in SHORT_BARGE_OK and is_echo(text):
             log(f"(ignored, my own voice) {text}")
             continue
         if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
