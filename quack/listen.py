@@ -227,6 +227,7 @@ def frames_from_mic(q: "queue.Queue[np.ndarray]"):
 
 
 AEC_HELPER = Path(__file__).resolve().parent.parent / "build" / "quack-audio"
+MIC_QUIET_S = 5  # no frame from the mic for this long: its stream died
 
 
 class HelperMic:
@@ -258,6 +259,11 @@ class HelperMic:
 
     def stop(self) -> None:
         self.p.terminate()
+        try:
+            self.p.wait(timeout=3)  # let it remove its socket before a new helper makes one
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
 
 
 def frames_from_inject(folder: str, q: "queue.Queue[np.ndarray]") -> None:
@@ -338,7 +344,20 @@ def run(args) -> None:
     log("listening" + (f", sending to tmux pane {args.target}" if args.target else ", dry run"))
 
     while True:
-        f = q.get()
+        try:
+            f = q.get(timeout=MIC_QUIET_S)
+        except queue.Empty:
+            # The mic sends a frame every 30 ms, even in a silent room. Nothing for seconds means the
+            # stream died (sleep, long idle, another audio device): start it again.
+            if isinstance(stream, HelperMic):
+                log("(the mic went quiet, restarting echo cancellation)")
+                stream.stop()
+                try:
+                    stream = HelperMic(q)
+                    stream.start()
+                except OSError as e:
+                    log(f"(could not restart echo cancellation: {e}; retrying)")
+            continue
         if f is None:
             break
         rms = float(np.sqrt(np.mean(f.astype(np.float32) ** 2)))
