@@ -7,7 +7,7 @@ kokoro_voice = "af_heart"     # Kokoro voice, e.g. bf_emma (British), am_michael
 speed = 1.0                   # 1.1 is a bit faster (env QUACK_SPEED)
 max_chars = 450               # longer replies are cut at the last full sentence before this
 cut_text = "The rest is on screen."
-music_volume = 0.25           # Apple Music volume while a reply is spoken, as a share of its volume
+music_volume = 0.25           # Apple Music or Spotify volume while a reply is spoken, as a share of its volume
 say_voice = "Ava (Premium)"   # macOS say voice, used when Kokoro is not installed
 kokoro_idle_min = 30          # the Kokoro speaker quits after this many minutes without work
 
@@ -21,4 +21,4 @@ barge_factor = 2.5            # and this much louder than what is left of its ec
 vad = 3                       # how strict the speech detector is, 0 to 3
 echo_cancellation = true      # false: plain mic, no quack-audio helper
 barge_in = true               # false: don't listen while a reply is spoken
-duck_music = true             # turn Apple Music down while you talk too (to music_volume)
+duck_music = true             # turn Apple Music or Spotify down while you talk too (to music_volume)

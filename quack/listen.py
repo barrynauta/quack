@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import webrtcvad
 
-from quack import config
+from quack import config, music as music_app
 
 SR = 16000
 FRAME_MS = 30
@@ -45,7 +45,6 @@ MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content
 PROMPT = config.get("listen", "prompt", "Claude Code, GitHub, pull request, commit, branch, terminal.")
 SPOKEN = Path.home() / ".cache" / "quack" / "last"
-MUSIC_SAVED = Path.home() / ".cache" / "quack" / "music-volume"  # shared with hooks/speak.py: who lowered it saves it
 VOICE_ON = Path.home() / ".config" / "quack-voice"
 DUCK_MUSIC = config.get("listen", "duck_music", True)
 MUSIC_VOLUME = config.get("voice", "music_volume", 0.25)
@@ -121,58 +120,34 @@ class Speaker:
         return not self.playing_at or time.monotonic() - self.playing_at < LEARN_S
 
 
-def osa(script: str) -> str:
-    return subprocess.run(["osascript", "-e", script], capture_output=True, text=True).stdout.strip()
-
-
 class Music:
-    """Turns Apple Music down while you talk, like hooks/speak.py does while Claude talks.
-
-    Both use MUSIC_SAVED: whoever lowers the music first saves its volume there, and the music comes back
-    when the reply has been spoken (speak.py) or, without a spoken reply, after REPLY_WAIT_S (here).
-    osascript is slow (about 0.1 s), so it runs in a thread and never holds up the microphone."""
+    """Turns the music (Apple Music or Spotify, quack/music.py) down while you talk, like hooks/speak.py does
+    while Claude talks. It comes back when the reply has been spoken (speak.py) or, without a spoken reply,
+    after REPLY_WAIT_S (here). osascript is slow (about 0.1 s), so it runs in a thread and never holds up the mic."""
 
     def __init__(self) -> None:
         self.restore_at = 0.0
 
-    def _run(self, fn) -> None:
+    @staticmethod
+    def _run(fn) -> None:
         import threading
         threading.Thread(target=fn, daemon=True).start()
 
     def down(self) -> None:
         self.restore_at = 0.0
-        if not DUCK_MUSIC or MUSIC_SAVED.exists():
-            return
-
-        def go() -> None:
-            if osa('if application "Music" is running then tell application "Music" to get player state as string') != "playing":
-                return
-            vol = osa('tell application "Music" to get sound volume')
-            if vol.isdigit() and not MUSIC_SAVED.exists():
-                MUSIC_SAVED.write_text(vol)
-                osa(f'tell application "Music" to set sound volume to {int(int(vol) * MUSIC_VOLUME)}')
-        self._run(go)
+        if DUCK_MUSIC and not music_app.SAVED.exists():
+            self._run(lambda: music_app.lower(MUSIC_VOLUME))
 
     def turn_done(self) -> None:
-        if MUSIC_SAVED.exists():
+        if music_app.SAVED.exists():
             self.restore_at = time.monotonic() + (REPLY_WAIT_S if VOICE_ON.exists() else 0)
 
     def tick(self, speaking: bool, in_turn: bool) -> None:
         if not self.restore_at or time.monotonic() < self.restore_at:
             return
-        if speaking or in_turn:  # a reply or a new turn: the music stays down, speak.py brings it back
-            self.restore_at = 0.0
-            return
         self.restore_at = 0.0
-
-        def go() -> None:
-            try:
-                vol = MUSIC_SAVED.read_text().strip()
-            except OSError:
-                return
-            MUSIC_SAVED.unlink(missing_ok=True)
-            osa(f'tell application "Music" to set sound volume to {vol}')
-        self._run(go)
+        if not (speaking or in_turn):  # a reply or a new turn: the music stays down, speak.py brings it back
+            self._run(music_app.restore)
 
 
 def repeats(text: str) -> bool:

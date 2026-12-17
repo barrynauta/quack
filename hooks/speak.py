@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Claude Code Stop hook: read Claude's last reply aloud while ~/.config/quack-voice exists.
-Speaks a short version (no markdown, tables, code or links), lowers Apple Music while it talks,
+Speaks a short version (no markdown, tables, code or links), lowers Apple Music or Spotify while it talks,
 and a new reply cuts off the one still speaking. Toggle: quack-voice on|off.
 The voice is Kokoro af_heart through the resident speaker quack/kokoro_speaker.py, started here on demand;
 macOS say is the fallback."""
@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "quack"))
 import config  # noqa: E402  quack/config.py
+import music  # noqa: E402  quack/music.py: Apple Music and Spotify
 
 FLAG = Path.home() / ".config" / "quack-voice"
 STATE = Path.home() / ".cache" / "quack"
@@ -36,10 +37,6 @@ def short(text: str) -> str:
     cut = text[:MAX_CHARS]
     end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
     return (cut[: end + 1] if end > 100 else cut) + " " + config.get("voice", "cut_text", "The rest is on screen.")
-
-
-def osa(script: str) -> str:
-    return subprocess.run(["osascript", "-e", script], capture_output=True, text=True).stdout.strip()
 
 
 def kokoro(msg: dict) -> bool:
@@ -87,13 +84,7 @@ def main() -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     (STATE / "pid").write_text(str(os.getpid()))
     (STATE / "last").write_text(text)  # the listener uses it to ignore its own echo
-    saved = STATE / "music-volume"
-    playing = osa('if application "Music" is running then tell application "Music" to get player state as string') == "playing"
-    if playing and not saved.exists():
-        vol = osa('tell application "Music" to get sound volume')
-        if vol.isdigit():
-            saved.write_text(vol)
-            osa(f'tell application "Music" to set sound volume to {int(int(vol) * DUCK)}')
+    music.lower(DUCK)
     if ENGINE != "say" and kokoro_say(text):
         time.sleep(0.5)
         end = time.monotonic() + 300
@@ -101,9 +92,8 @@ def main() -> None:
             time.sleep(0.2)
     else:
         subprocess.run(["say", "-v", VOICE, text])
-    if (STATE / "pid").read_text() == str(os.getpid()) and saved.exists():
-        osa(f'tell application "Music" to set sound volume to {saved.read_text().strip()}')
-        saved.unlink()
+    if (STATE / "pid").read_text() == str(os.getpid()):
+        music.restore()
 
 
 if __name__ == "__main__":
