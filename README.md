@@ -42,9 +42,20 @@ after a change; without it (or with `--no-aec`) the listener uses the plain mic 
 Replies are spoken by Kokoro (Kokoro-82M, local, voice `af_heart`). `quack/kokoro_speaker.py` keeps the model
 loaded and speaks sentence by sentence, so a reply starts about one second after Claude finishes. It runs in its
 own venv (`~/.venvs/kokoro`), listens on `~/.cache/quack/kokoro.sock` and quits after 30 minutes without work.
-Without Kokoro, macOS `say` speaks instead. While you talk and while a reply is spoken, Apple Music or Spotify is turned
-down; it comes back when the reply ends. Music the Mac plays is removed from the mic by the echo cancellation,
-so it is not typed in; music from another device is not.
+Without Kokoro, macOS `say` speaks instead.
+
+## Music
+
+Keep your music on. Apple Music or Spotify goes down to a quarter of its volume (`music_volume`) while you talk
+and while a reply is spoken:
+
+- **You start talking:** the music goes down.
+- **You stop:** it comes back after 2 seconds (`music_back_after_s`), so it does not stay low while Claude thinks.
+- **The reply is spoken:** it goes down again, and comes back when the reply ends.
+
+Music the Mac plays is removed from the mic by the echo cancellation, so lyrics are not typed in as your words.
+Music from another device (a speaker in the room, your phone) is not: there, headphones help.
+`duck_music = false` keeps the music as it is while you talk.
 
 ## Install
 
@@ -101,6 +112,7 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[listen] echo_cancellation` | `true` | `false`: plain mic |
 | `[listen] barge_in` | `true` | `false`: don't listen while a reply is spoken |
 | `[listen] duck_music` | `true` | turn Apple Music or Spotify down while you talk too, not only while Claude talks |
+| `[listen] music_back_after_s` | `2.0` | music comes back this long after you stop talking |
 
 `[listen]` changes count from the next `quack` start; `[voice]` changes from the next reply, except the Kokoro
 voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.toml`.

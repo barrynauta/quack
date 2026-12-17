@@ -45,10 +45,9 @@ MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content
 PROMPT = config.get("listen", "prompt", "Claude Code, GitHub, pull request, commit, branch, terminal.")
 SPOKEN = Path.home() / ".cache" / "quack" / "last"
-VOICE_ON = Path.home() / ".config" / "quack-voice"
 DUCK_MUSIC = config.get("listen", "duck_music", True)
 MUSIC_VOLUME = config.get("voice", "music_volume", 0.25)
-REPLY_WAIT_S = 30  # after your turn the spoken reply restores the music; if none comes, the listener does
+MUSIC_BACK_S = config.get("listen", "music_back_after_s", 2.0)  # music comes back this long after your turn
 KOKORO_SOCK = Path.home() / ".cache" / "quack" / "kokoro.sock"  # resident Kokoro speaker
 KOKORO_SPEAKING = Path.home() / ".cache" / "quack" / "speaking"  # exists while Kokoro speaks
 KOKORO_PLAYING = Path.home() / ".cache" / "quack" / "playing"  # exists once sound has actually started
@@ -122,8 +121,8 @@ class Speaker:
 
 class Music:
     """Turns the music (Apple Music or Spotify, quack/music.py) down while you talk, like hooks/speak.py does
-    while Claude talks. It comes back when the reply has been spoken (speak.py) or, without a spoken reply,
-    after REPLY_WAIT_S (here). osascript is slow (about 0.1 s), so it runs in a thread and never holds up the mic."""
+    while Claude talks. It comes back MUSIC_BACK_S after your turn, so it does not stay low while Claude thinks;
+    the spoken reply lowers it again (speak.py), and brings it back when it ends. osascript is slow (about 0.1 s), so it runs in a thread and never holds up the mic."""
 
     def __init__(self) -> None:
         self.restore_at = 0.0
@@ -140,13 +139,13 @@ class Music:
 
     def turn_done(self) -> None:
         if music_app.SAVED.exists():
-            self.restore_at = time.monotonic() + (REPLY_WAIT_S if VOICE_ON.exists() else 0)
+            self.restore_at = time.monotonic() + MUSIC_BACK_S
 
     def tick(self, speaking: bool, in_turn: bool) -> None:
         if not self.restore_at or time.monotonic() < self.restore_at:
             return
         self.restore_at = 0.0
-        if not (speaking or in_turn):  # a reply or a new turn: the music stays down, speak.py brings it back
+        if not (speaking or in_turn):  # a reply already speaking (speak.py brings it back) or a new turn: stay down
             self._run(music_app.restore)
 
 
@@ -360,6 +359,9 @@ def run(args) -> None:
                 q.get_nowait()
         n = norm(text)
         if n in HALLUCINATIONS or not n:
+            continue
+        if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
+            log(f"(dropped, Whisper's hint words) {text}")
             continue
         if is_echo(text):
             log(f"(ignored, my own voice) {text}")
