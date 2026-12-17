@@ -18,6 +18,7 @@ KOKORO_PY = Path.home() / ".venvs" / "kokoro" / "bin" / "python"
 KOKORO_SPEAKER = Path(__file__).resolve().parent.parent / "quack" / "kokoro_speaker.py"
 SOCK = STATE / "kokoro.sock"
 SPEAKING = STATE / "speaking"
+ENGINE = config.get("voice", "engine", "kokoro")  # "say": always the macOS voice, for languages Kokoro lacks
 VOICE = config.get("voice", "say_voice", "Ava (Premium)")  # macOS say, used when Kokoro is missing
 
 
@@ -93,7 +94,7 @@ def main() -> None:
         if vol.isdigit():
             saved.write_text(vol)
             osa(f'tell application "Music" to set sound volume to {int(int(vol) * DUCK)}')
-    if kokoro_say(text):
+    if ENGINE != "say" and kokoro_say(text):
         time.sleep(0.5)
         end = time.monotonic() + 300
         while SPEAKING.exists() and time.monotonic() < end:

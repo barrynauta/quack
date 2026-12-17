@@ -81,6 +81,7 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 
 | Setting | Default | What it does |
 |---|---|---|
+| `[voice] engine` | `"kokoro"` | `"say"`: always the macOS voice (`say_voice`), e.g. for a language Kokoro lacks |
 | `[voice] kokoro_voice` | `"af_heart"` | Kokoro voice, e.g. `bf_emma`, `am_michael`; its first letter sets the pronunciation (`a` American, `b` British) |
 | `[voice] speed` | `1.0` | `1.1` is a bit faster |
 | `[voice] max_chars` | `450` | longer replies stop at the last full sentence before this... |
@@ -101,6 +102,50 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 `[listen]` changes count from the next `quack` start; `[voice]` changes from the next reply, except the Kokoro
 voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.toml`.
 `QUACK_VOICE` and `QUACK_SPEED` in the environment win over the file, and command-line options win over both.
+
+## Other languages
+
+Quack works in any language Whisper understands (about 100). Claude Code answers in the language you speak to
+it. Only the spoken answer needs a voice for your language. Three steps:
+
+**1. Listening.** Nothing to do: Whisper detects the language. To force it, for example Romanian:
+
+```toml
+[listen]
+language = "ro"                           # ISO code: ro, nl, de, fr, es, pl, ...
+prompt = "Claude Code, GitHub, commit"    # optional: names and jargon, in your language
+```
+
+**2. Does Kokoro have a voice for your language?** Kokoro speaks American and British English, Spanish, French,
+Italian, Brazilian Portuguese, Hindi, Japanese and Mandarin. The voice list is on
+[Kokoro's model page](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md); the first letter of a voice is
+its language (`e` Spanish, `f` French, `i` Italian, `p` Portuguese, `h` Hindi, `j` Japanese, `z` Mandarin).
+
+- **Yes:** set that voice, then run `quack-voice reload`. Languages other than English also need espeak-ng
+  (`brew install espeak-ng`); Japanese and Mandarin need `uv pip install "misaki[ja]"` or `"misaki[zh]"` in the
+  Kokoro venv.
+
+  ```toml
+  [voice]
+  kokoro_voice = "ff_siwis"               # French
+  ```
+
+- **No** (Dutch, German, Romanian, Polish, ...): use the Mac's own voice. See which ones you have with
+  `say -v '?' | grep ro_RO` (use your language code); add more under System Settings > Accessibility >
+  Spoken Content > System Voice > Manage Voices. Then:
+
+  ```toml
+  [voice]
+  engine = "say"
+  say_voice = "Ioana"                     # Romanian; e.g. "Xander" for Dutch, "Anna" for German
+  ```
+
+**3. The closing words.** Long answers end with "The rest is on screen." Say it in your language:
+
+```toml
+[voice]
+cut_text = "Restul este pe ecran."
+```
 
 ## Options
 

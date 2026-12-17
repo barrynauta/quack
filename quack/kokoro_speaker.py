@@ -116,6 +116,9 @@ class Speaker:
 
 
 def main() -> None:
+    if config.get("voice", "engine", "kokoro") == "say":
+        print("voice engine is say (config): Kokoro speaker not started", flush=True)
+        return
     STATE.mkdir(parents=True, exist_ok=True)
     SOCK.unlink(missing_ok=True)
     SPEAKING.unlink(missing_ok=True)
