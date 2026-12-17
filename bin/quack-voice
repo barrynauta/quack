@@ -1,10 +1,12 @@
 #!/bin/bash
-# quack-voice on|off|status: spoken replies in Claude Code (Stop hook hooks/speak.py)
+# quack-voice on|off|reload|status: spoken replies in Claude Code (Stop hook hooks/speak.py)
 F="$HOME/.config/quack-voice"
 case "$1" in
   on) mkdir -p "$HOME/.config"; touch "$F"; echo "spoken replies on";;
   off) rm -f "$F"; pkill -x say
       python3 -c 'import socket,os;c=socket.socket(socket.AF_UNIX);c.settimeout(2);c.connect(os.path.expanduser("~/.cache/quack/kokoro.sock"));c.sendall(b"{\"cmd\":\"stop\"}\n");c.recv(8)' 2>/dev/null
       echo "spoken replies off";;
+  reload) python3 -c 'import socket,os;c=socket.socket(socket.AF_UNIX);c.settimeout(2);c.connect(os.path.expanduser("~/.cache/quack/kokoro.sock"));c.sendall(b"{\"cmd\":\"quit\"}\n");c.recv(8)' 2>/dev/null
+      echo "Kokoro speaker restarts with the new settings at the next reply";;
   *) [ -f "$F" ] && echo on || echo off;;
 esac

@@ -21,9 +21,12 @@ SOCK = STATE / "kokoro.sock"
 SPEAKING = STATE / "speaking"
 AUDIO_SOCK = STATE / "audio.sock"  # quack-audio: plays through the echo canceller while it runs
 PLAYING = STATE / "playing"  # exists from the moment sound starts until the reply ends; the listener learns the echo from then
-VOICE = os.environ.get("QUACK_VOICE", "af_heart")
-SPEED = float(os.environ.get("QUACK_SPEED", "1.0"))
-IDLE_S = 30 * 60
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config  # noqa: E402  quack/config.py, next to this file
+
+VOICE = config.get("voice", "kokoro_voice", "af_heart", env="QUACK_VOICE")
+SPEED = config.get("voice", "speed", 1.0, env="QUACK_SPEED")
+IDLE_S = config.get("voice", "kokoro_idle_min", 30) * 60
 SR = 24000
 
 

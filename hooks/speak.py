@@ -7,15 +7,18 @@ macOS say is the fallback."""
 import json, os, re, socket, subprocess, sys, time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "quack"))
+import config  # noqa: E402  quack/config.py
+
 FLAG = Path.home() / ".config" / "quack-voice"
 STATE = Path.home() / ".cache" / "quack"
-MAX_CHARS = 450
-DUCK = 0.25  # music volume while speaking, as a share of the current volume
+MAX_CHARS = config.get("voice", "max_chars", 450)  # longer replies end with "The rest is on screen."
+DUCK = config.get("voice", "music_volume", 0.25)  # music volume while speaking, as a share of the current volume
 KOKORO_PY = Path.home() / ".venvs" / "kokoro" / "bin" / "python"
 KOKORO_SPEAKER = Path(__file__).resolve().parent.parent / "quack" / "kokoro_speaker.py"
 SOCK = STATE / "kokoro.sock"
 SPEAKING = STATE / "speaking"
-VOICE = "Ava (Premium)"  # the best installed voice; more under System Settings > Accessibility > Spoken Content
+VOICE = config.get("voice", "say_voice", "Ava (Premium)")  # macOS say, used when Kokoro is missing
 
 
 def short(text: str) -> str:
@@ -31,7 +34,7 @@ def short(text: str) -> str:
         return text
     cut = text[:MAX_CHARS]
     end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
-    return (cut[: end + 1] if end > 100 else cut) + " The rest is on screen."
+    return (cut[: end + 1] if end > 100 else cut) + " " + config.get("voice", "cut_text", "The rest is on screen.")
 
 
 def osa(script: str) -> str:

@@ -31,9 +31,7 @@ after a change; without it (or with `--no-aec`) the listener uses the plain mic 
 Replies are spoken by Kokoro (Kokoro-82M, local, voice `af_heart`). `quack/kokoro_speaker.py` keeps the model
 loaded and speaks sentence by sentence, so a reply starts about one second after Claude finishes. It runs in its
 own venv (`~/.venvs/kokoro`), listens on `~/.cache/quack/kokoro.sock` and quits after 30 minutes without work.
-Without Kokoro, macOS `say` speaks instead. Other voice or speed: `QUACK_VOICE=bf_emma`, `QUACK_SPEED=1.1`.
-
-While a reply is spoken, Apple Music is turned down.
+Without Kokoro, macOS `say` speaks instead. While a reply is spoken, Apple Music is turned down.
 
 ## Install
 
@@ -59,7 +57,39 @@ Add the Stop hook to `~/.claude/settings.json` (use your own path to the repo):
 ```
 
 The first run downloads the Whisper model (about 1.6 GB, to `~/.cache/huggingface`). The terminal app needs
-microphone access (macOS asks once). `quack-voice on|off` switches spoken replies on or off, also outside quack.
+microphone access (macOS asks once). `quack-voice on|off` switches spoken replies on or off, also outside quack; `quack-voice reload` restarts the
+Kokoro speaker after a settings change.
+
+## Configure
+
+Everything is optional. Copy the example and change what you like:
+
+```
+mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[voice] kokoro_voice` | `"af_heart"` | Kokoro voice, e.g. `bf_emma`, `am_michael` |
+| `[voice] speed` | `1.0` | `1.1` is a bit faster |
+| `[voice] max_chars` | `450` | longer replies stop at the last full sentence before this... |
+| `[voice] cut_text` | `"The rest is on screen."` | ...and end with this |
+| `[voice] music_volume` | `0.25` | Apple Music volume while a reply is spoken, as a share |
+| `[voice] say_voice` | `"Ava (Premium)"` | macOS `say` voice when Kokoro is missing |
+| `[voice] kokoro_idle_min` | `30` | the Kokoro speaker quits after this many idle minutes |
+| `[listen] language` | `""` | `""` detects; `"en"` or `"nl"` forces a language |
+| `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon |
+| `[listen] model` | `whisper-large-v3-turbo` | any mlx-whisper model |
+| `[listen] end_silence_s` | `0.8` | this much silence ends your turn |
+| `[listen] barge_hold_s` | `0.45` | talk this long over a reply to stop it... |
+| `[listen] barge_factor` | `2.5` | ...and this much louder than what is left of its echo |
+| `[listen] vad` | `3` | how strict the speech detector is, 0 to 3 |
+| `[listen] echo_cancellation` | `true` | `false`: plain mic |
+| `[listen] barge_in` | `true` | `false`: don't listen while a reply is spoken |
+
+`[listen]` changes count from the next `quack` start; `[voice]` changes from the next reply, except the Kokoro
+voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.toml`.
+`QUACK_VOICE` and `QUACK_SPEED` in the environment win over the file, and command-line options win over both.
 
 ## Options
 

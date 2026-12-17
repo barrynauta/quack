@@ -22,14 +22,16 @@ from pathlib import Path
 import numpy as np
 import webrtcvad
 
+from quack import config
+
 SR = 16000
 FRAME_MS = 30
 FRAME = SR * FRAME_MS // 1000  # samples per frame
 PREROLL = 10  # frames kept from before speech starts (300 ms)
 START_FRAMES = 6  # speech frames in a row to start recording (180 ms)
-BARGE_FRAMES = 15  # the same while a reply is spoken (450 ms), to resist echo
-BARGE_FACTOR = 2.5  # while a reply is spoken, speech must be this much louder than the echo
-END_FRAMES = 27  # silent frames that end a turn (810 ms)
+BARGE_FRAMES = round(config.get("listen", "barge_hold_s", 0.45) * 1000 / FRAME_MS)  # the same while a reply is spoken, to resist echo
+BARGE_FACTOR = config.get("listen", "barge_factor", 2.5)  # while a reply is spoken, speech must be this much louder than the echo
+END_FRAMES = round(config.get("listen", "end_silence_s", 0.8) * 1000 / FRAME_MS)  # silent frames that end a turn
 MIN_SPEECH_S = 0.4
 MAX_TURN_S = 90
 TAIL_S = 0.4  # ignore the room's echo just after a reply stops
@@ -39,9 +41,9 @@ LEARN_S = 1.5  # at the start of each reply, learn the echo level from every fra
 SHORT_BARGE_OK = {"stop", "wait", "stop it", "stop talking", "hold on", "pause", "enough", "ok stop", "okay stop",
                   "pause listening", "stop listening"}
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
-MODEL = "mlx-community/whisper-large-v3-turbo"
+MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content
-PROMPT = "Claude Code, GitHub, pull request, commit, branch, terminal."
+PROMPT = config.get("listen", "prompt", "Claude Code, GitHub, pull request, commit, branch, terminal.")
 SPOKEN = Path.home() / ".cache" / "quack" / "last"
 KOKORO_SOCK = Path.home() / ".cache" / "quack" / "kokoro.sock"  # resident Kokoro speaker
 KOKORO_SPEAKING = Path.home() / ".cache" / "quack" / "speaking"  # exists while Kokoro speaks
@@ -347,13 +349,13 @@ def run(args) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--target", help="tmux pane running Claude Code, e.g. %%3")
-    p.add_argument("--language", default=None, help="force a language, e.g. en or nl (default: detect)")
+    p.add_argument("--language", default=config.get("listen", "language", "") or None, help="force a language, e.g. en or nl (default: detect)")
     p.add_argument("--model", default=MODEL)
     p.add_argument("--prompt", default=PROMPT, help="words Whisper should expect ('' for none)")
-    p.add_argument("--vad", type=int, default=3, choices=[0, 1, 2, 3], help="webrtcvad aggressiveness")
-    p.add_argument("--no-barge-in", dest="barge_in", action="store_false",
+    p.add_argument("--vad", type=int, default=config.get("listen", "vad", 3), choices=[0, 1, 2, 3], help="webrtcvad aggressiveness")
+    p.add_argument("--no-barge-in", dest="barge_in", action="store_false", default=config.get("listen", "barge_in", True),
                    help="do not listen while a reply is spoken (use with speakers if echo is a problem)")
-    p.add_argument("--no-aec", dest="aec", action="store_false",
+    p.add_argument("--no-aec", dest="aec", action="store_false", default=config.get("listen", "echo_cancellation", True),
                    help="plain mic, without the echo-cancelling helper build/quack-audio")
     p.add_argument("--dry-run", action="store_true", help="print what would be sent")
     p.add_argument("--file", help="test with an audio file instead of the microphone")

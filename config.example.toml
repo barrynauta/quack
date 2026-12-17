@@ -1,0 +1,22 @@
+# Quack settings. Copy to ~/.config/quack/config.toml and change what you like; every line is optional.
+# Shown here: the defaults. Command-line options and QUACK_* environment variables win over this file.
+
+[voice]
+kokoro_voice = "af_heart"     # Kokoro voice, e.g. bf_emma, am_michael (env QUACK_VOICE)
+speed = 1.0                   # 1.1 is a bit faster (env QUACK_SPEED)
+max_chars = 450               # longer replies are cut at the last full sentence before this
+cut_text = "The rest is on screen."
+music_volume = 0.25           # Apple Music volume while a reply is spoken, as a share of its volume
+say_voice = "Ava (Premium)"   # macOS say voice, used when Kokoro is not installed
+kokoro_idle_min = 30          # the Kokoro speaker quits after this many minutes without work
+
+[listen]
+language = ""                 # "" detects the language; "en" or "nl" forces one
+prompt = "Claude Code, GitHub, pull request, commit, branch, terminal."  # words Whisper should expect
+model = "mlx-community/whisper-large-v3-turbo"
+end_silence_s = 0.8           # this much silence ends your turn
+barge_hold_s = 0.45           # talk this long over a reply to stop it
+barge_factor = 2.5            # and this much louder than what is left of its echo
+vad = 3                       # how strict the speech detector is, 0 to 3
+echo_cancellation = true      # false: plain mic, no quack-audio helper
+barge_in = true               # false: don't listen while a reply is spoken
