@@ -74,8 +74,8 @@ Music from another device (a speaker in the room, your phone) is not: there, hea
 A Mac with Apple silicon, macOS 14 or later and [Claude Code](https://code.claude.com/docs/en/overview).
 
 ```
-git clone https://github.com/barrynauta/mac-apps.git
-cd mac-apps/quack && ./install.sh
+git clone https://github.com/barrynauta/quack.git
+cd quack && ./install.sh
 ```
 
 The installer checks your Mac, installs what is missing (uv, tmux and ffmpeg via Homebrew), builds the echo
@@ -179,7 +179,7 @@ cut_text = "Restul este pe ecran."
 Set `QUACK_OPTS` for the voice pane, or run the listener on its own next to a Claude Code tmux pane:
 
 ```
-uv run --project mac-apps/quack quack-listen --target %3      # tmux pane id of Claude Code
+uv run --project quack quack-listen --target %3      # tmux pane id of Claude Code
   --language en       force a language (default: detect; Dutch works too)
   --no-aec            plain mic, without the echo-cancelling helper
   --no-barge-in       don't listen while a reply is spoken
@@ -196,3 +196,7 @@ uv run --project mac-apps/quack quack-listen --target %3      # tmux pane id of 
 - Replies are spoken after Claude finishes, not sentence by sentence while it writes.
 
 Not an Anthropic product; it drives the Claude Code CLI you already have.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Quack started in [mac-apps](https://github.com/barrynauta/mac-apps) and moved here with its history on 17 Dec 2026.
