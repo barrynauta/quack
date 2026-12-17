@@ -159,6 +159,14 @@ for sig in [SIGTERM, SIGINT, SIGHUP, SIGPIPE] {
     }
 }
 
+// After sleep, a long idle or a change of audio device, macOS reconfigures the engine and the mic tap
+// goes silent for good. Quit; the listener notices and starts a fresh helper.
+NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in
+    FileHandle.standardError.write("quack-audio: audio configuration changed, stopping\n".data(using: .utf8)!)
+    unlink(sockPath)
+    exit(3)
+}
+
 FileHandle.standardError.write("quack-audio: echo cancellation on\n".data(using: .utf8)!)
 while true {
     let fd = accept(srv, nil, nil)
