@@ -1,41 +1,41 @@
 #!/bin/bash
-# claude-talk [claude args...]: Claude Code in tmux, with a hands-free voice pane under it.
-# Talk, and your words go to Claude; replies are spoken (claude-voice on). Talk over a reply to stop it.
+# quack [claude args...]: Claude Code in tmux, with a hands-free voice pane under it.
+# Talk, and your words go to Claude; replies are spoken ("$DIR/bin/quack-voice" on). Talk over a reply to stop it.
 # Ctrl+C in the voice pane stops listening; quitting Claude closes both.
 set -euo pipefail
 if [ -z "${TMUX:-}" ] && ! [ -t 0 -a -t 1 ]; then
-  echo "claude-talk needs a real terminal: run it in a Warp tab, not with ! inside Claude Code." >&2
+  echo "quack needs a real terminal: run it in a Warp tab, not with ! inside Claude Code." >&2
   exit 1
 fi
 DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-NAME="talk-$(basename "$PWD" | tr -c 'a-zA-Z0-9\n' '-')-$$"
+NAME="quack-$(basename "$PWD" | tr -c 'a-zA-Z0-9\n' '-')-$$"
 ARGS=""
 for a in "$@"; do ARGS+=" $(printf '%q' "$a")"; done
 
-claude-voice on >/dev/null
+"$DIR/bin/quack-voice" on >/dev/null
 # Echo cancellation helper (Swift): build it the first time and after every change to its source.
-HELPER="$DIR/build/claude-talk-audio"
+HELPER="$DIR/build/quack-audio"
 if [ "$DIR/audio/main.swift" -nt "$HELPER" ] && command -v swiftc >/dev/null; then
   mkdir -p "$DIR/build"
   echo "building the echo cancellation helper (about 30 s)..."
   swiftc -O -o "$HELPER" "$DIR/audio/main.swift" 2>/dev/null || echo "build failed: plain mic, no echo cancellation" >&2
 fi
 # Load the Kokoro speaker now (about 5 s), so the first reply does not wait for it.
-SOCK="$HOME/.cache/claude-speak/kokoro.sock"
+SOCK="$HOME/.cache/quack/kokoro.sock"
 if [ -x "$HOME/.venvs/kokoro/bin/python" ] && ! [ -S "$SOCK" ]; then
-  mkdir -p "$HOME/.cache/claude-speak"
-  nohup "$HOME/.venvs/kokoro/bin/python" "$DIR/claude_talk/kokoro_speaker.py" >>"$HOME/.cache/claude-speak/kokoro.log" 2>&1 &
+  mkdir -p "$HOME/.cache/quack"
+  nohup "$HOME/.venvs/kokoro/bin/python" "$DIR/quack/kokoro_speaker.py" >>"$HOME/.cache/quack/kokoro.log" 2>&1 &
 fi
 
-# Own tmux server (-L claude-talk), started from this terminal. macOS gives the microphone to the app that
+# Own tmux server (-L quack), started from this terminal. macOS gives the microphone to the app that
 # started the tmux server: an old server started elsewhere gets silent audio (all zeros), no error.
-T="tmux -L claude-talk"
+T="tmux -L quack"
 
 # zsh -i so the claude wrapper function in ~/.zshrc is loaded
-$T new-session -d -s "$NAME" -c "$PWD" "zsh -ic 'claude$ARGS'; tmux -L claude-talk kill-session -t $NAME"
+$T new-session -d -s "$NAME" -c "$PWD" "zsh -ic 'claude$ARGS'; tmux -L quack kill-session -t $NAME"
 CPANE=$($T display-message -p -t "$NAME" '#{pane_id}')
 $T split-window -v -l 7 -t "$NAME" -c "$PWD" \
-  "uv run --quiet --project '$DIR' claude-talk-listen --target '$CPANE' ${CLAUDE_TALK_OPTS:-}; read -r -p 'voice stopped, Enter to close'"
+  "uv run --quiet --project '$DIR' quack-listen --target '$CPANE' ${QUACK_OPTS:-}; read -r -p 'voice stopped, Enter to close'"
 $T select-pane -t "$CPANE"
 
 # Inside another tmux: attach nested (TMUX unset), since switch-client cannot cross servers.

@@ -1,7 +1,7 @@
 [project]
-name = "claude-talk"
+name = "quack"
 version = "0.1.0"
-description = "Hands-free voice for the Claude Code CLI: local Whisper in, spoken replies out, interrupt by talking"
+description = "Quack: talk to Claude Code and it talks back. Hands-free voice for the Claude Code CLI: local Whisper in, spoken replies out, interrupt by talking"
 requires-python = ">=3.11"
 dependencies = [
     "mlx-whisper>=0.4",
@@ -11,7 +11,7 @@ dependencies = [
 ]
 
 [project.scripts]
-claude-talk-listen = "claude_talk.listen:main"
+quack-listen = "quack.listen:main"
 
 [build-system]
 requires = ["hatchling"]

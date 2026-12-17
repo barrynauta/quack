@@ -1,4 +1,4 @@
-// claude-talk-audio: microphone and speaker with macOS echo cancellation (voice processing).
+// quack-audio: microphone and speaker with macOS echo cancellation (voice processing).
 //
 // The mic hears Claude's own spoken reply almost as loud as you. Volume rules cannot tell the two apart,
 // so the listener kept interrupting itself. macOS voice processing (the FaceTime echo canceller) removes
@@ -11,15 +11,15 @@
 //              "stop"                stop what is playing; answers "ok"
 //
 // The Kokoro speaker plays through SOCK while it exists and falls back to afplay otherwise.
-// Build: swiftc -O -o build/claude-talk-audio audio/main.swift (bin/claude-talk does it when needed).
+// Build: swiftc -O -o build/quack-audio audio/main.swift (bin/quack does it when needed).
 
 import AVFoundation
 import Foundation
 
-let sockPath = NSHomeDirectory() + "/.cache/claude-speak/audio.sock"
+let sockPath = NSHomeDirectory() + "/.cache/quack/audio.sock"
 
 func fail(_ msg: String) -> Never {
-    FileHandle.standardError.write(("claude-talk-audio: " + msg + "\n").data(using: .utf8)!)
+    FileHandle.standardError.write(("quack-audio: " + msg + "\n").data(using: .utf8)!)
     unlink(sockPath)
     exit(2)
 }
@@ -58,7 +58,7 @@ guard let converter = AVAudioConverter(from: monoFormat, to: outFormat) else {
     fail("no converter from \(monoFormat) to 16 kHz mono")
 }
 let out = FileHandle.standardOutput
-let debug = ProcessInfo.processInfo.environment["CLAUDE_TALK_AUDIO_DEBUG"] != nil
+let debug = ProcessInfo.processInfo.environment["QUACK_AUDIO_DEBUG"] != nil
 if debug { FileHandle.standardError.write("input format \(inFormat)\n".data(using: .utf8)!) }
 
 input.installTap(onBus: 0, bufferSize: 1024, format: inFormat) { buf, _ in
@@ -159,7 +159,7 @@ for sig in [SIGTERM, SIGINT, SIGHUP, SIGPIPE] {
     }
 }
 
-FileHandle.standardError.write("claude-talk-audio: echo cancellation on\n".data(using: .utf8)!)
+FileHandle.standardError.write("quack-audio: echo cancellation on\n".data(using: .utf8)!)
 while true {
     let fd = accept(srv, nil, nil)
     if fd < 0 { continue }

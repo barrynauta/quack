@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
 """Kokoro speaker: keeps the Kokoro text-to-speech model loaded and speaks Claude's replies.
 
-Runs with the Kokoro venv (~/.venvs/kokoro), not the claude-talk venv. Started on demand by the
-Stop hook ~/.claude/hooks/speak.py (or by claude-talk at launch) and exits after IDLE_S without work.
+Runs with the Kokoro venv (~/.venvs/kokoro), not the quack venv. Started on demand by the
+Stop hook hooks/speak.py (or by quack at launch) and exits after IDLE_S without work.
 
 Protocol, one JSON line per connection on the Unix socket SOCK:
   {"cmd": "say", "text": "..."}   stop what is playing, then speak this, sentence by sentence
   {"cmd": "stop"}                 stop at once
   {"cmd": "ping"}                 answer "ok"
-While it speaks, the file SPEAKING exists (claude-talk's listener watches it to allow interrupting).
+While it speaks, the file SPEAKING exists (quack's listener watches it to allow interrupting).
 Audio is made per sentence, so the first words come after about one second. It is played through
-claude-talk-audio (AUDIO_SOCK, echo cancellation) while that runs, otherwise with afplay.
+quack-audio (AUDIO_SOCK, echo cancellation) while that runs, otherwise with afplay.
 Everything runs locally: nothing leaves the Mac.
 """
 import json, os, queue, re, signal, socket, subprocess, sys, tempfile, threading, time, wave
 from pathlib import Path
 
-STATE = Path.home() / ".cache" / "claude-speak"
+STATE = Path.home() / ".cache" / "quack"
 SOCK = STATE / "kokoro.sock"
 SPEAKING = STATE / "speaking"
-AUDIO_SOCK = STATE / "audio.sock"  # claude-talk-audio: plays through the echo canceller while it runs
+AUDIO_SOCK = STATE / "audio.sock"  # quack-audio: plays through the echo canceller while it runs
 PLAYING = STATE / "playing"  # exists from the moment sound starts until the reply ends; the listener learns the echo from then
-VOICE = os.environ.get("CLAUDE_SPEAK_VOICE", "af_heart")  # the spec factory demo video voice (11 Dec 2026)
-SPEED = float(os.environ.get("CLAUDE_SPEAK_SPEED", "1.0"))
+VOICE = os.environ.get("QUACK_VOICE", "af_heart")
+SPEED = float(os.environ.get("QUACK_SPEED", "1.0"))
 IDLE_S = 30 * 60
 SR = 24000
 
 
 def _audio(line: str, wait: float) -> str | None:
-    """One command to claude-talk-audio; its answer, or None when it is not there."""
+    """One command to quack-audio; its answer, or None when it is not there."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
             c.settimeout(wait)

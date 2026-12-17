@@ -2,7 +2,7 @@
 
 Listens on the microphone, finds where you start and stop talking (webrtcvad), turns the speech into
 text with Whisper (mlx-whisper, local on Apple silicon) and types it into the tmux pane that runs
-Claude Code. Replies are spoken by the Stop hook ~/.claude/hooks/speak.py. Talking while a reply is
+Claude Code. Replies are spoken by the Stop hook hooks/speak.py. Talking while a reply is
 spoken stops it (barge-in).
 
 Say "pause listening" to stop sending, "resume listening" to start again.
@@ -41,11 +41,11 @@ SHORT_BARGE_OK = {"stop", "wait", "stop it", "stop talking", "hold on", "pause",
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
 MODEL = "mlx-community/whisper-large-v3-turbo"
 # Words Whisper should expect; biases spelling, not content
-PROMPT = "Claude Code, to-do board, qmd, knowledge base, Simpl, EIRA, GitHub, pull request."
-SPOKEN = Path.home() / ".cache" / "claude-speak" / "last"
-KOKORO_SOCK = Path.home() / ".cache" / "claude-speak" / "kokoro.sock"  # resident Kokoro speaker
-KOKORO_SPEAKING = Path.home() / ".cache" / "claude-speak" / "speaking"  # exists while Kokoro speaks
-KOKORO_PLAYING = Path.home() / ".cache" / "claude-speak" / "playing"  # exists once sound has actually started
+PROMPT = "Claude Code, GitHub, pull request, commit, branch, terminal."
+SPOKEN = Path.home() / ".cache" / "quack" / "last"
+KOKORO_SOCK = Path.home() / ".cache" / "quack" / "kokoro.sock"  # resident Kokoro speaker
+KOKORO_SPEAKING = Path.home() / ".cache" / "quack" / "speaking"  # exists while Kokoro speaks
+KOKORO_PLAYING = Path.home() / ".cache" / "quack" / "playing"  # exists once sound has actually started
 
 # Things Whisper says when it hears only noise
 HALLUCINATIONS = {
@@ -190,11 +190,11 @@ def frames_from_mic(q: "queue.Queue[np.ndarray]"):
     return sd.InputStream(samplerate=SR, channels=1, dtype="int16", blocksize=FRAME, callback=cb)
 
 
-AEC_HELPER = Path(__file__).resolve().parent.parent / "build" / "claude-talk-audio"
+AEC_HELPER = Path(__file__).resolve().parent.parent / "build" / "quack-audio"
 
 
 class HelperMic:
-    """The mic through claude-talk-audio (audio/main.swift): macOS echo cancellation removes the spoken reply
+    """The mic through quack-audio (audio/main.swift): macOS echo cancellation removes the spoken reply
     from what the mic hears, so the listener no longer takes Claude's own voice for yours."""
 
     def __init__(self, q: "queue.Queue[np.ndarray | None]") -> None:
@@ -207,7 +207,7 @@ class HelperMic:
         first = self.p.stderr.readline().decode().strip()  # "echo cancellation on", or why it failed
         if self.p.poll() is not None or "on" not in first:
             raise OSError(first or "helper stopped")
-        log("echo cancellation on (claude-talk-audio)")
+        log("echo cancellation on (quack-audio)")
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
@@ -218,7 +218,7 @@ class HelperMic:
             while len(buf) >= n:
                 self.q.put(np.frombuffer(buf[:n], dtype=np.int16).copy())
                 buf = buf[n:]
-        log("claude-talk-audio stopped")
+        log("quack-audio stopped")
 
     def stop(self) -> None:
         self.p.terminate()
@@ -354,7 +354,7 @@ def main() -> None:
     p.add_argument("--no-barge-in", dest="barge_in", action="store_false",
                    help="do not listen while a reply is spoken (use with speakers if echo is a problem)")
     p.add_argument("--no-aec", dest="aec", action="store_false",
-                   help="plain mic, without the echo-cancelling helper build/claude-talk-audio")
+                   help="plain mic, without the echo-cancelling helper build/quack-audio")
     p.add_argument("--dry-run", action="store_true", help="print what would be sent")
     p.add_argument("--file", help="test with an audio file instead of the microphone")
     args = p.parse_args()
