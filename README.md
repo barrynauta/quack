@@ -1,7 +1,16 @@
 # Quack
 
-Rubber-duck debugging, except the duck talks back. Talk to the Claude Code CLI instead of typing, and hear
-its replies. Hands-free: no key to hold. Everything runs on your Mac: nothing you say leaves it for speech.
+**A voice interface for [Claude Code](https://code.claude.com/docs/en/overview), Anthropic's coding
+agent in the terminal.** You speak your request, Quack types it into Claude Code, and Claude's answer is read
+back to you out loud. You can work on your code with Claude without touching the keyboard, and stop an answer
+halfway by simply talking over it.
+
+- **Hands-free:** the mic stays open, there is no key to hold. Typing still works alongside.
+- **Local:** speech recognition (Whisper) and the voice (Kokoro) run on your Mac. Nothing you say is sent
+  anywhere for speech; only the text of your request goes to Claude Code, as if you had typed it.
+- **For Macs with Apple silicon**, with speakers or headphones.
+
+Rubber-duck debugging, except the duck talks back.
 
 ```
 quack                  # in any project folder; arguments go to claude, e.g. quack --continue
