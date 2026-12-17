@@ -1,5 +1,7 @@
 # Quack
 
+<img src="docs/logo.svg" width="160" alt="Quack: a rubber duck talking">
+
 **A voice interface for [Claude Code](https://code.claude.com/docs/en/overview), Anthropic's coding
 agent in the terminal.** You speak your request, Quack types it into Claude Code, and Claude's answer is read
 back to you out loud. You can work on your code with Claude without touching the keyboard, and stop an answer
