@@ -13,13 +13,14 @@ Audio is made per sentence, so the first words come after about one second. It i
 quack-audio (AUDIO_SOCK, echo cancellation) while that runs, otherwise with afplay.
 Everything runs locally: nothing leaves the Mac.
 """
-import json, os, queue, re, signal, socket, subprocess, sys, tempfile, threading, time, wave
+import json, os, queue, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, wave
 from pathlib import Path
 
 STATE = Path.home() / ".cache" / "quack"
 SOCK = STATE / "kokoro.sock"
 SPEAKING = STATE / "speaking"
 AUDIO_SOCK = STATE / "audio.sock"  # quack-audio: plays through the echo canceller while it runs
+KEEP = STATE / "keep-audio"  # demo recordings: holds a folder; each sentence played is copied there, named by its start time
 PLAYING = STATE / "playing"  # exists from the moment sound starts until the reply ends; the listener learns the echo from then
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402  quack/config.py, next to this file
@@ -34,6 +35,20 @@ PLAYBACK = config.get("voice", "playback", "direct")
 # make it louder. The peak is kept under full scale, so loud sentences do not distort.
 GAIN = config.get("voice", "gain", 2.0)
 SR = 24000
+
+
+def _keep(path: "Path | None", kind: str) -> None:
+    """For demo videos: copy what is played to the KEEP folder, so the sound track can be rebuilt afterwards."""
+    try:
+        folder = Path(KEEP.read_text().strip()).expanduser()
+    except OSError:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    name = folder / f"{time.time():.3f}-{kind}.wav"
+    if path:
+        shutil.copy(path, name)
+    else:
+        name.touch()
 
 
 def _audio(line: str, wait: float) -> str | None:
@@ -78,6 +93,8 @@ class Speaker:
             p.terminate()
         if AUDIO_SOCK.exists():
             _audio("stop", wait=1)
+        if PLAYING.exists():
+            _keep(None, "stop")
         SPEAKING.unlink(missing_ok=True)
         PLAYING.unlink(missing_ok=True)
 
@@ -103,6 +120,7 @@ class Speaker:
                         if gen != self.gen:
                             break
                         PLAYING.touch()
+                        _keep(path, "say")
                         self.player = None
                         if PLAYBACK == "direct" or not AUDIO_SOCK.exists():
                             self.player = subprocess.Popen(["afplay", str(path)])

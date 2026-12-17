@@ -10,6 +10,14 @@ agent in the terminal.** You speak your request, Quack types it into Claude Code
 back to you out loud. You can work on your code with Claude without touching the keyboard, and stop an answer
 halfway by simply talking over it.
 
+### See it work (50 s, sound on)
+
+https://github.com/user-attachments/assets/6d13d7c4-61fa-4263-968f-6ee4f2240345
+
+A real session on a tiny to-do app: a question, an interruption halfway through the spoken answer, and a bug fix.
+Only the user's voice is synthetic (Kokoro, fed in with `--inject`); Whisper, Claude Code and the interruption are
+real. The waits while Claude works are sped up.
+
 - **Hands-free:** the mic stays open, there is no key to hold. Typing still works alongside.
 - **Local:** speech recognition (Whisper) and the voice (Kokoro) run on your Mac. Nothing you say is sent
   anywhere for speech; only the text of your request goes to Claude Code, as if you had typed it.
@@ -177,6 +185,7 @@ uv run --project mac-apps/quack quack-listen --target %3      # tmux pane id of 
   --no-barge-in       don't listen while a reply is spoken
   --dry-run           print instead of sending
   --file test.wav     test with an audio file instead of the mic
+  --inject FOLDER     demos and tests: no mic; .wav files moved into FOLDER are heard as speech
 ```
 
 ## Limits
