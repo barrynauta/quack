@@ -60,29 +60,27 @@ Music from another device (a speaker in the room, your phone) is not: there, hea
 
 ## Install
 
-Needs Apple silicon, [uv](https://docs.astral.sh/uv/), tmux, ffmpeg and the Xcode command line tools (`swiftc`).
+A Mac with Apple silicon, macOS 14 or later and [Claude Code](https://code.claude.com/docs/en/overview).
 
 ```
-cd mac-apps/quack && uv sync
-ln -s "$PWD/bin/quack" ~/.local/bin/quack
-ln -s "$PWD/bin/quack-voice" ~/.local/bin/quack-voice
-
-# Kokoro voice (optional; without it macOS say speaks)
-uv venv ~/.venvs/kokoro --python 3.12 && VIRTUAL_ENV=~/.venvs/kokoro uv pip install kokoro soundfile
+git clone https://github.com/barrynauta/mac-apps.git
+cd mac-apps/quack && ./install.sh
 ```
 
-Add the Stop hook to `~/.claude/settings.json` (use your own path to the repo):
+The installer checks your Mac, installs what is missing (uv, tmux and ffmpeg via Homebrew), builds the echo
+cancellation helper, puts `quack` and `quack-voice` in `~/.local/bin`, adds the speak hook to
+`~/.claude/settings.json` (backup first, never twice) and asks before installing the Kokoro voice (about 1 GB;
+without it the Mac's own voice speaks). It is safe to run again.
 
-```json
-"hooks": {
-  "Stop": [
-    { "hooks": [ { "type": "command", "command": "/usr/bin/python3 /path/to/mac-apps/quack/hooks/speak.py", "timeout": 10 } ] }
-  ]
-}
+```
+./install.sh --yes          # no questions, Kokoro included
+./install.sh --no-kokoro    # without Kokoro
+./install.sh --uninstall    # remove the hook and the commands; keeps your settings and downloaded models
 ```
 
-The first run downloads the Whisper model (about 1.6 GB, to `~/.cache/huggingface`). The terminal app needs
-microphone access (macOS asks once). `quack-voice on|off` switches spoken replies on or off, also outside quack; `quack-voice reload` restarts the
+Then run `quack` in a project folder. The first start downloads the Whisper model (about 1.6 GB, to
+`~/.cache/huggingface`) and macOS asks once for microphone access for your terminal app.
+`quack-voice on|off` switches spoken replies on or off, also outside quack; `quack-voice reload` restarts the
 Kokoro speaker after a settings change.
 
 ## Configure
