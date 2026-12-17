@@ -341,6 +341,7 @@ def run(args) -> None:
 
     paused = False
     barged = False  # the turn being recorded started by interrupting a reply
+    during_reply = False  # the turn started while a reply was playing or had just ended
     pre = collections.deque(maxlen=PREROLL)
     turn: list[np.ndarray] = []
     run_speech = silent = 0
@@ -396,6 +397,7 @@ def run(args) -> None:
                     run_speech = 0
                     continue
                 turn, silent = list(pre), 0
+                during_reply = talking_back or speaker.in_tail()  # only then can the mic hear our own voice
                 music.down()
             continue
 
@@ -421,7 +423,7 @@ def run(args) -> None:
         if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
             log(f"(dropped, Whisper's hint words) {text}")
             continue
-        if n not in SHORT_BARGE_OK and is_echo(text):
+        if during_reply and n not in SHORT_BARGE_OK and is_echo(text):
             log(f"(ignored, my own voice) {text}")
             continue
         if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
