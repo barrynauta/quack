@@ -1,6 +1,6 @@
 # Quack
 
-<img src="docs/logo.svg" width="160" alt="Quack: a rubber duck talking">
+<img src="docs/logo.png" width="220" alt="Quack: a rubber duck talking">
 
 **A voice interface for [Claude Code](https://code.claude.com/docs/en/overview), Anthropic's coding
 agent in the terminal.** You speak your request, Quack types it into Claude Code, and Claude's answer is read
