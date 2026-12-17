@@ -45,6 +45,11 @@ MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content
 PROMPT = config.get("listen", "prompt", "Claude Code, GitHub, pull request, commit, branch, terminal.")
 SPOKEN = Path.home() / ".cache" / "quack" / "last"
+MUSIC_SAVED = Path.home() / ".cache" / "quack" / "music-volume"  # shared with hooks/speak.py: who lowered it saves it
+VOICE_ON = Path.home() / ".config" / "quack-voice"
+DUCK_MUSIC = config.get("listen", "duck_music", True)
+MUSIC_VOLUME = config.get("voice", "music_volume", 0.25)
+REPLY_WAIT_S = 30  # after your turn the spoken reply restores the music; if none comes, the listener does
 KOKORO_SOCK = Path.home() / ".cache" / "quack" / "kokoro.sock"  # resident Kokoro speaker
 KOKORO_SPEAKING = Path.home() / ".cache" / "quack" / "speaking"  # exists while Kokoro speaks
 KOKORO_PLAYING = Path.home() / ".cache" / "quack" / "playing"  # exists once sound has actually started
@@ -114,6 +119,60 @@ class Speaker:
         if not self._on:
             return False
         return not self.playing_at or time.monotonic() - self.playing_at < LEARN_S
+
+
+def osa(script: str) -> str:
+    return subprocess.run(["osascript", "-e", script], capture_output=True, text=True).stdout.strip()
+
+
+class Music:
+    """Turns Apple Music down while you talk, like hooks/speak.py does while Claude talks.
+
+    Both use MUSIC_SAVED: whoever lowers the music first saves its volume there, and the music comes back
+    when the reply has been spoken (speak.py) or, without a spoken reply, after REPLY_WAIT_S (here).
+    osascript is slow (about 0.1 s), so it runs in a thread and never holds up the microphone."""
+
+    def __init__(self) -> None:
+        self.restore_at = 0.0
+
+    def _run(self, fn) -> None:
+        import threading
+        threading.Thread(target=fn, daemon=True).start()
+
+    def down(self) -> None:
+        self.restore_at = 0.0
+        if not DUCK_MUSIC or MUSIC_SAVED.exists():
+            return
+
+        def go() -> None:
+            if osa('if application "Music" is running then tell application "Music" to get player state as string') != "playing":
+                return
+            vol = osa('tell application "Music" to get sound volume')
+            if vol.isdigit() and not MUSIC_SAVED.exists():
+                MUSIC_SAVED.write_text(vol)
+                osa(f'tell application "Music" to set sound volume to {int(int(vol) * MUSIC_VOLUME)}')
+        self._run(go)
+
+    def turn_done(self) -> None:
+        if MUSIC_SAVED.exists():
+            self.restore_at = time.monotonic() + (REPLY_WAIT_S if VOICE_ON.exists() else 0)
+
+    def tick(self, speaking: bool, in_turn: bool) -> None:
+        if not self.restore_at or time.monotonic() < self.restore_at:
+            return
+        if speaking or in_turn:  # a reply or a new turn: the music stays down, speak.py brings it back
+            self.restore_at = 0.0
+            return
+        self.restore_at = 0.0
+
+        def go() -> None:
+            try:
+                vol = MUSIC_SAVED.read_text().strip()
+            except OSError:
+                return
+            MUSIC_SAVED.unlink(missing_ok=True)
+            osa(f'tell application "Music" to set sound volume to {vol}')
+        self._run(go)
 
 
 def repeats(text: str) -> bool:
@@ -241,6 +300,7 @@ def frames_from_file(path: str, q: "queue.Queue[np.ndarray]") -> None:
 def run(args) -> None:
     vad = webrtcvad.Vad(args.vad)
     speaker = Speaker()
+    music = Music()
     sender = Sender(args.target, args.dry_run)
     whisper = Transcriber(args.model, args.language, args.prompt)
     q: "queue.Queue[np.ndarray | None]" = queue.Queue()
@@ -275,6 +335,7 @@ def run(args) -> None:
         rms = float(np.sqrt(np.mean(f.astype(np.float32) ** 2)))
         speech = vad.is_speech(f.tobytes(), SR)
         talking_back = speaker.speaking()
+        music.tick(talking_back, bool(turn))
 
         if not turn:
             pre.append(f)
@@ -303,6 +364,7 @@ def run(args) -> None:
                     run_speech = 0
                     continue
                 turn, silent = list(pre), 0
+                music.down()
             continue
 
         turn.append(f)
@@ -312,6 +374,7 @@ def run(args) -> None:
 
         audio = np.concatenate(turn).astype(np.float32) / 32768.0
         turn, run_speech = [], 0
+        music.turn_done()
         was_barge, barged = barged, False
         pre.clear()
         if len(audio) / SR - END_FRAMES * FRAME_MS / 1000 < MIN_SPEECH_S:

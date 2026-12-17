@@ -21,3 +21,4 @@ barge_factor = 2.5            # and this much louder than what is left of its ec
 vad = 3                       # how strict the speech detector is, 0 to 3
 echo_cancellation = true      # false: plain mic, no quack-audio helper
 barge_in = true               # false: don't listen while a reply is spoken
+duck_music = true             # turn Apple Music down while you talk too (to music_volume)
