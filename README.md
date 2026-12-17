@@ -70,7 +70,7 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 
 | Setting | Default | What it does |
 |---|---|---|
-| `[voice] kokoro_voice` | `"af_heart"` | Kokoro voice, e.g. `bf_emma`, `am_michael` |
+| `[voice] kokoro_voice` | `"af_heart"` | Kokoro voice, e.g. `bf_emma`, `am_michael`; its first letter sets the pronunciation (`a` American, `b` British) |
 | `[voice] speed` | `1.0` | `1.1` is a bit faster |
 | `[voice] max_chars` | `450` | longer replies stop at the last full sentence before this... |
 | `[voice] cut_text` | `"The rest is on screen."` | ...and end with this |

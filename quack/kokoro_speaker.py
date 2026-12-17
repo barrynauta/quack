@@ -45,7 +45,10 @@ def _audio(line: str, wait: float) -> str | None:
 class Speaker:
     def __init__(self) -> None:
         from kokoro import KPipeline
-        self.pipe = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
+        # The first letter of a Kokoro voice is its language: af_heart American, bf_emma British (b), ef_dora Spanish ...
+        # so the words are pronounced the way the voice expects. Unknown letter: American English.
+        lang = VOICE[:1] if VOICE[:1] in "abefhijpz" and VOICE[1:2] in ("f", "m") else "a"
+        self.pipe = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M")
         self.gen = 0  # bumped on every new say or stop; older work is dropped
         self.lock = threading.Lock()
         self.player: subprocess.Popen | None = None
@@ -130,7 +133,7 @@ def main() -> None:
         sys.exit(0)
 
     signal.signal(signal.SIGTERM, bye)
-    print(f"kokoro speaker ready, voice {VOICE}", flush=True)
+    print(f"kokoro speaker ready, voice {VOICE}, language {sp.pipe.lang_code}", flush=True)
     while True:
         try:
             conn, _ = srv.accept()
