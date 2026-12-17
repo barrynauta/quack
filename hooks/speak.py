@@ -23,15 +23,27 @@ ENGINE = config.get("voice", "engine", "kokoro")  # "say": always the macOS voic
 VOICE = config.get("voice", "say_voice", "Ava (Premium)")  # macOS say, used when Kokoro is missing
 
 
+def spoken_code(m: "re.Match[str]") -> str:
+    """Inline code inside a sentence: say short names (done, todo.py, git status) instead of leaving a hole;
+    anything with brackets or operators becomes "the code on screen"."""
+    code = re.sub(r"^(\S+\.\w+):(\d+)$", r"\1 line \2", m.group(1).strip())  # todo.py:27
+    if re.fullmatch(r"[\w][\w .\-/]{0,39}", code) and len(code.split()) <= 4:
+        code = re.sub(r"(?<=\w)\.(?=\w)", " dot ", code)
+        return " " + code.replace("_", " ").replace("/", " slash ") + " "
+    return " the code on screen "
+
+
 def short(text: str) -> str:
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     lines = [l for l in text.splitlines() if not l.lstrip().startswith("|")]
     text = "\n".join(lines)
     text = re.split(r"\n\s*Sources?:", text)[0]
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
-    text = re.sub(r"https?://\S+|`[^`]*`", " ", text)
+    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"`([^`]*)`", spoken_code, text)
     text = re.sub(r"[*_#>]+", "", text)
     text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+([.,;:!?])", r"\1", text)
     if len(text) <= MAX_CHARS:
         return text
     cut = text[:MAX_CHARS]

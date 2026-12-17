@@ -56,6 +56,7 @@ KOKORO_PLAYING = Path.home() / ".cache" / "quack" / "playing"  # exists once sou
 HALLUCINATIONS = {
     "", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
     "thank you for watching", "bye", ".", "...", "okay.", "so", "uh", "um",
+    "electronically",  # a cough, heard this way several times
 }
 
 
@@ -259,6 +260,37 @@ class HelperMic:
         self.p.terminate()
 
 
+def frames_from_inject(folder: str, q: "queue.Queue[np.ndarray]") -> None:
+    """Demo and test input instead of the microphone: faint room noise in real time, and every .wav file that
+    appears in folder is "heard" once, as if spoken into the mic, then deleted. Write the file elsewhere and
+    move it in, so a half-written file is never read. Everything after the mic (Whisper, barge-in) is real."""
+    import threading
+
+    box = Path(folder)
+    box.mkdir(parents=True, exist_ok=True)
+
+    def run() -> None:
+        pending = np.zeros(0, dtype=np.int16)
+        start, n = time.monotonic(), 0
+        while True:
+            if len(pending) < FRAME:
+                for wav in sorted(box.glob("*.wav")):
+                    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(wav), "-f", "s16le", "-ac", "1",
+                                          "-ar", str(SR), "-"], capture_output=True).stdout
+                    wav.unlink(missing_ok=True)
+                    pending = np.concatenate([pending, np.frombuffer(raw, dtype=np.int16)])
+                    break
+            if len(pending) >= FRAME:
+                frame, pending = pending[:FRAME].copy(), pending[FRAME:]
+            else:
+                frame = (np.random.randn(FRAME) * 3).astype(np.int16)
+            q.put(frame)
+            n += 1
+            time.sleep(max(0.0, start + n * FRAME_MS / 1000 - time.monotonic()))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def frames_from_file(path: str, q: "queue.Queue[np.ndarray]") -> None:
     """Test input: any audio file, decoded by ffmpeg to 16 kHz mono, then 3 s of silence."""
     raw = subprocess.run(
@@ -282,6 +314,9 @@ def run(args) -> None:
     stream = None
     if args.file:
         frames_from_file(args.file, q)
+    elif args.inject:
+        frames_from_inject(args.inject, q)
+        log(f"demo input: .wav files moved into {args.inject} are heard as speech")
     elif args.aec and AEC_HELPER.exists():
         try:
             stream = HelperMic(q)
@@ -399,6 +434,8 @@ def main() -> None:
                    help="plain mic, without the echo-cancelling helper build/quack-audio")
     p.add_argument("--dry-run", action="store_true", help="print what would be sent")
     p.add_argument("--file", help="test with an audio file instead of the microphone")
+    p.add_argument("--inject", metavar="FOLDER",
+                   help="demo and test input: no microphone; .wav files moved into FOLDER are heard as speech")
     args = p.parse_args()
     try:
         run(args)

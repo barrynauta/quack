@@ -179,6 +179,7 @@ uv run --project mac-apps/quack quack-listen --target %3      # tmux pane id of 
   --no-barge-in       don't listen while a reply is spoken
   --dry-run           print instead of sending
   --file test.wav     test with an audio file instead of the mic
+  --inject FOLDER     demos and tests: no mic; .wav files moved into FOLDER are heard as speech
 ```
 
 ## Limits
