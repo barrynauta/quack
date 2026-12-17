@@ -2,6 +2,9 @@
 
 <img src="docs/logo.png" width="220" alt="Quack: a rubber duck talking">
 
+**macOS only, on Apple silicon (M1 or later).** Quack uses Apple's own speech and audio parts (MLX Whisper,
+macOS echo cancellation, `afplay` and `say`), so it does not run on Intel Macs, Linux or Windows.
+
 **A voice interface for [Claude Code](https://code.claude.com/docs/en/overview), Anthropic's coding
 agent in the terminal.** You speak your request, Quack types it into Claude Code, and Claude's answer is read
 back to you out loud. You can work on your code with Claude without touching the keyboard, and stop an answer
@@ -10,7 +13,7 @@ halfway by simply talking over it.
 - **Hands-free:** the mic stays open, there is no key to hold. Typing still works alongside.
 - **Local:** speech recognition (Whisper) and the voice (Kokoro) run on your Mac. Nothing you say is sent
   anywhere for speech; only the text of your request goes to Claude Code, as if you had typed it.
-- **For Macs with Apple silicon**, with speakers or headphones.
+- **Speakers or headphones:** both work; headphones make talking over a reply more reliable.
 
 Rubber-duck debugging, except the duck talks back.
 
