@@ -3,6 +3,7 @@ and the screen is faked. Run: .venv/bin/python -m unittest discover tests"""
 import unittest
 from unittest import mock
 
+import _env  # noqa: F401  (throwaway HOME, default config)
 from quack import listen
 
 IDLE = "some reply\n" + "─" * 40 + "\n❯ \n" + "─" * 40 + "\n  ? for shortcuts\n"
@@ -84,6 +85,63 @@ class SendGate(unittest.TestCase):
     def test_send_word_does_nothing_without_typed_text(self):
         fake, s = self.go([IDLE])
         self.assertFalse(s.press_enter())
+
+    def test_new_words_after_typed_text_join_with_a_space_and_go_with_enter(self):
+        fake, s = self.go([BUSY_BELOW, IDLE])
+        s.send("yes")
+        s.checked = 0
+        s.tick()
+        s.send("and also the tests")
+        self.assertEqual(fake.calls[-2:], [["-l", " and also the tests"], ["Enter"]])
+        self.assertFalse(s.typed_without_enter)
+
+    def test_send_word_refuses_when_the_box_is_gone(self):
+        fake, s = self.go([BUSY_BELOW, IDLE, DIALOG])
+        s.send("yes")
+        s.checked = 0
+        s.tick()
+        self.assertTrue(s.press_enter())
+        self.assertNotIn(["Enter"], fake.calls)
+
+    def test_several_held_texts_go_as_one(self):
+        fake, s = self.go([BUSY_BELOW, BUSY_BELOW, IDLE])
+        s.send("first")
+        s.send("second")
+        s.checked = 0
+        s.tick()
+        self.assertEqual(fake.calls, [["-l", "first second"]])
+
+    def test_nothing_is_sent_while_a_dialog_shows(self):
+        fake, s = self.go([DIALOG])
+        s.send("yes")
+        s.checked = 0
+        s.tick()
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(s.waiting, ["yes"])
+
+    def test_resume_after_pause_sends_new_text(self):
+        fake, s = self.go([IDLE])
+        s.pause()
+        s.send("ignored while paused")
+        s.checked = 0
+        s.tick()
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(s.waiting, [])
+        s.resume()
+        s.send("after resume")
+        self.assertEqual(fake.calls, [["-l", "after resume"], ["Enter"]])
+
+    def test_dry_run_and_no_target_never_call_tmux(self):
+        fake = Fake([IDLE])
+        mock.patch.object(listen.subprocess, "run", fake.run).start()
+        listen.Sender("%9", True, None).send("hello")
+        listen.Sender(None, False, None).send("hello")
+        self.assertEqual(fake.calls, [])
+
+    def test_only_mode_characters_sends_nothing(self):
+        fake, s = self.go([IDLE])
+        s.send("!/ ")
+        self.assertEqual(fake.calls, [])
 
     def test_short_answer_in_the_spoken_reply_is_echo(self):
         self.assertNotIn("go ahead", listen.BARGE_COMMANDS)
