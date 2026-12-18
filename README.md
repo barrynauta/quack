@@ -36,12 +36,18 @@ This opens tmux with Claude Code on top and a small voice pane below it:
   into Claude Code with Enter. Talking and typing mix freely.
 - **Only when Claude waits for you.** Text goes in only when Claude is idle and its input box is on screen.
   While Claude works, or shows a permission prompt, what you say waits (the voice pane shows
-  "held: waiting for Claude") and goes in as one message when Claude is ready. So Enter never chooses
-  "1. Yes" in a permission prompt for you.
+  "held: waiting for Claude"). When Claude is ready it is typed into the box **without Enter**: Claude may
+  be asking something new by then, and a "yes" you said earlier must not become the answer to it. Press
+  Enter or say **"send"** once you have heard the question. Quack also looks at the screen a second time
+  just before every Enter, so Enter never chooses "1. Yes" in a permission prompt for you.
+- **Plain prompts only.** A leading `!`, `/`, `#` or `@` is removed from what you say, so speech can never
+  switch Claude Code to bash mode or run a slash command.
 - **Claude answers out loud.** The Stop hook `hooks/speak.py` speaks a short version of each reply (no code,
   tables or links; long replies stop after about 450 characters with "The rest is on screen.").
 - **Talk over a reply to stop it.** The reply stops and your words go through.
-- **"Pause listening"** stops sending; **"resume listening"** starts again.
+- **"Pause listening"** stops sending and drops anything still waiting; **"resume listening"** starts again.
+- **Short answers during a reply.** "Yes", "go ahead" and the like, said while Claude is still speaking a
+  reply that contains the same words, are taken for Claude's own voice. Say them after the reply.
 - **Close the terminal to stop.** Quitting Claude, closing the terminal window or detaching ends the quack
   session, and the mic is free again.
 

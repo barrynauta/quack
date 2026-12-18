@@ -27,7 +27,9 @@ fi
 # Load the Kokoro speaker now (about 5 s), so the first reply does not wait for it.
 SOCK="$HOME/.cache/quack/kokoro.sock"
 if [ -x "$HOME/.venvs/kokoro/bin/python" ] && ! [ -S "$SOCK" ]; then
-  mkdir -p "$HOME/.cache/quack"
+  mkdir -p -m 700 "$HOME/.cache/quack"
+  chmod 700 "$HOME/.cache/quack"
+  ( umask 077; : >>"$HOME/.cache/quack/kokoro.log" )
   nohup "$HOME/.venvs/kokoro/bin/python" "$DIR/quack/kokoro_speaker.py" >>"$HOME/.cache/quack/kokoro.log" 2>&1 &
 fi
 

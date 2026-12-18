@@ -46,12 +46,19 @@ TAIL_S = 0.4  # ignore the room's echo just after a reply stops
 LEARN_S = 1.5  # at the start of each reply, learn the echo level from every frame and never barge in
 # A barge-in of one or two words is almost always our own voice misheard ("Do-do", "Listener lock"),
 # unless it is one of these
-SHORT_BARGE_OK = {"stop", "wait", "stop it", "stop talking", "hold on", "pause", "enough", "ok stop", "okay stop",
-                  "pause listening", "stop listening",
-                  # short answers to a question in the reply ("say start when you are ready"): the reply contains
-                  # the word, so without this list they looked like our own voice and were dropped
-                  "yes", "no", "yes please", "no thanks", "go", "go ahead", "start", "done", "later", "ok", "okay",
-                  "next", "again", "continue"}
+BARGE_COMMANDS = {"stop", "wait", "stop it", "stop talking", "hold on", "pause", "enough", "ok stop", "okay stop",
+                  "pause listening", "stop listening"}
+# Short answers to a question in the reply ("say start when you are ready"). They pass the short barge-in rule,
+# but not the echo check: if the reply being spoken contains the same words, the mic may simply have heard
+# Claude say them, and a "go ahead" in Claude's voice must never come back as your answer. Say them after
+# the reply has finished and they always go through.
+SHORT_ANSWERS = {"yes", "no", "yes please", "no thanks", "go", "go ahead", "start", "done", "later", "ok", "okay",
+                 "next", "again", "continue"}
+SHORT_BARGE_OK = BARGE_COMMANDS | SHORT_ANSWERS
+# Claude Code reads a first "!" as bash mode (the rest runs as a shell command, no model, no permission
+# prompt), "/" as a slash command, "#" as memory and "@" as a file mention. Speech never needs these.
+MODE_CHARS = "!/#@"
+SEND_WORDS = {"send", "send it", "submit"}  # press Enter on text that waited and was typed without Enter
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
 MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content. This English word list pulls other languages
@@ -217,7 +224,8 @@ RULE = re.compile(r"^\s*[╭╰]?[─━]{10,}[╮╯]?\s*$")  # the horizontal 
 PROMPT_LINE = re.compile(r"^\s*(❯|>)(\s|$)")  # the input line: "❯ " (older versions: "│ > " inside a box)
 OPTION = re.compile(r"^\s*(❯|>)?\s*\d+\.\s")  # "❯ 1. Yes": a menu, not the input box
 DIALOG = re.compile(r"do you want to|\b1\. yes\b|enter to confirm|esc to cancel|\(y/n\)", re.I)
-WORKING = re.compile(r"esc to interrupt", re.I)  # shown under the input box while Claude works
+WORKING = re.compile(r"esc to interrupt", re.I)  # shown next to the input box while Claude works
+NEAR_BOX = 4  # lines above the input box that still belong to Claude's status (spinner, "esc to interrupt")
 STALE_BUSY_S = 3.0  # "busy" but the screen shows an idle box this long: Claude was interrupted (Esc), no Stop hook
 
 
@@ -240,7 +248,9 @@ def input_box(screen: str) -> tuple[bool, bool]:
         rest = "\n".join(below)
         if DIALOG.search(rest) or any(OPTION.match(l) for l in below):
             return False, False
-        return True, bool(WORKING.search(rest))
+        # The spinner line with "esc to interrupt" can be drawn just above the box as well as below it.
+        status = "\n".join([l for l in lines[:i] if l.strip()][-NEAR_BOX:]) + "\n" + rest
+        return True, bool(WORKING.search(status))
     return False, False
 
 
@@ -262,6 +272,11 @@ class Gate:
         r = subprocess.run(["tmux", "capture-pane", "-p", "-t", self.target], capture_output=True, text=True)
         return r.stdout if r.returncode == 0 else ""
 
+    def box_still_there(self) -> bool:
+        """A second look just before Enter: a permission prompt can appear between the first read and Enter."""
+        box, working = input_box(self._screen())
+        return box and not working
+
     def ready(self) -> bool:
         box, working = input_box(self._screen())
         now = time.monotonic()
@@ -277,9 +292,19 @@ class Gate:
         return True
 
 
+def plain(text: str) -> str:
+    """Voice text as a plain prompt: no first character that switches Claude Code's input mode."""
+    stripped = text.lstrip(MODE_CHARS + " \t")
+    if stripped != text.lstrip():
+        log(f"(removed a leading {text.lstrip()[0]!r}: voice text is never a command)")
+    return stripped
+
+
 class Sender:
     """Types text into Claude Code with Enter, but only when Gate says Claude waits for input.
-    Text said in the meantime waits here and goes out as one message."""
+    Text said while Claude was busy waits here. When Claude is ready it is typed WITHOUT Enter: by then
+    Claude may be asking something new, and an earlier "yes" must not become the answer to that. Press
+    Enter, or say "send", once you have heard the question."""
 
     def __init__(self, target: str | None, dry: bool, state: Path | None) -> None:
         self.target, self.dry = target, dry
@@ -287,31 +312,70 @@ class Sender:
         self.waiting: list[str] = []
         self.checked = 0.0
         self.held = False
+        self.paused = False
+        self.typed_without_enter = False
 
     def send(self, text: str) -> None:
+        text = plain(text)
+        if not text:
+            return
         if self.dry or not self.target:
             log(f"(not sent) {text}")
             return
+        if self.typed_without_enter:  # more words after text that waited: they join it on the same line
+            text = " " + text
+        self.typed_without_enter = False
         self.waiting.append(text)
         if not self.flush():
             self.held = True
             log("held: waiting for Claude" + (f" ({len(self.waiting)} waiting)" if len(self.waiting) > 1 else ""))
 
+    def pause(self) -> None:
+        """'Pause listening' also drops what waited: nothing reaches Claude until 'resume listening'."""
+        self.paused = True
+        if self.waiting:
+            log(f"(dropped what waited: {' '.join(self.waiting)})")
+        self.waiting, self.held = [], False
+
+    def resume(self) -> None:
+        self.paused = False
+
+    def press_enter(self) -> bool:
+        """'Send': submit text that waited and was typed without Enter, if the input box is still there."""
+        if not self.typed_without_enter or self.dry or not self.target:
+            return False
+        self.typed_without_enter = False
+        if not self.gate.box_still_there():
+            log("(not sent: the input box is gone, press Enter yourself)")
+            return True
+        subprocess.run(["tmux", "send-keys", "-t", self.target, "Enter"], check=False)
+        log("sent")
+        return True
+
     def tick(self) -> None:
-        """Called for every mic frame: send what waits once Claude is ready (checked every 0.3 s)."""
-        if self.waiting and time.monotonic() - self.checked > 0.3:
+        """Called for every mic frame: type what waits once Claude is ready (checked every 0.3 s)."""
+        if self.waiting and not self.paused and time.monotonic() - self.checked > 0.3:
             self.flush()
 
     def flush(self) -> bool:
         self.checked = time.monotonic()
+        if self.paused:
+            return False
         if not self.waiting or not self.gate.ready():
             return not self.waiting
         text = " ".join(self.waiting)
-        if self.held:
-            log(f"sent what waited: {text}")
-        self.waiting, self.held = [], False
+        held, self.waiting, self.held = self.held, [], False
         subprocess.run(["tmux", "send-keys", "-t", self.target, "-l", text], check=False)
+        if held:
+            self.typed_without_enter = True
+            log(f"typed what waited, not sent yet (press Enter or say 'send'): {text}")
+            return True
         time.sleep(0.05)
+        if not self.gate.box_still_there():
+            # Something replaced the input box between the first look and now (a permission prompt):
+            # Enter there would choose "1. Yes". Leave the text for you to look at.
+            log(f"(typed but not sent: the screen changed, press Enter yourself) {text}")
+            return True
         subprocess.run(["tmux", "send-keys", "-t", self.target, "Enter"], check=False)
         return True
 
@@ -589,7 +653,7 @@ def run(args) -> None:
             if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
                 log(f"(dropped, Whisper's hint words) {text}")
                 continue
-            if during_reply and n not in SHORT_BARGE_OK and is_echo(text):
+            if during_reply and n not in BARGE_COMMANDS and is_echo(text):
                 log(f"(ignored, my own voice) {text}")
                 continue
             if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
@@ -597,13 +661,17 @@ def run(args) -> None:
                 continue
             if n in ("pause listening", "stop listening"):
                 paused = True
+                sender.pause()
                 log("paused; say 'resume listening'")
                 continue
             if n in ("resume listening", "start listening"):
                 paused = False
+                sender.resume()
                 log("listening again")
                 continue
             if paused:
+                continue
+            if n in SEND_WORDS and sender.press_enter():
                 continue
             log(f"you: {text}")
             sender.send(text)

@@ -19,7 +19,8 @@ def main() -> None:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", session) or state not in ("busy", "idle"):
         return
     folder = Path.home() / ".cache" / "quack" / "sessions"
-    folder.mkdir(parents=True, exist_ok=True)
+    os.umask(0o077)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = folder / f".{session}.tmp"
     tmp.write_text(state + "\n")
     tmp.replace(folder / session)  # never half written
