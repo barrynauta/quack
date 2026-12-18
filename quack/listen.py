@@ -57,6 +57,10 @@ KOKORO_SPEAKING = Path.home() / ".cache" / "quack" / "speaking"  # exists while 
 KOKORO_PLAYING = Path.home() / ".cache" / "quack" / "playing"  # exists once sound has actually started
 
 # Things Whisper says when it hears only noise
+# Lines Whisper learned from video subtitles and "hears" in room noise, with ever new web addresses
+# ("For more information, visit www.fema.gov.au"), so an exact list cannot catch them.
+CREDIT_LINES = re.compile(r"for more information,? (visit|go to|please)|subtitles? (by|created)|amara\.org"
+                          r"|(like and|please) subscribe|transcribed by|translated by", re.I)
 HALLUCINATIONS = {
     "", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
     "thank you for watching", "bye", ".", "...", "okay.", "so", "uh", "um",
@@ -212,7 +216,8 @@ class Transcriber:
                 continue
             # Made-up text: Whisper's own signs (looping output compresses well, low confidence)
             # and a phrase repeated over and over
-            if s.get("compression_ratio", 0) > 2.4 or s.get("avg_logprob", 0) < -1.0 or repeats(text):
+            if s.get("compression_ratio", 0) > 2.4 or s.get("avg_logprob", 0) < -1.0 or repeats(text) \
+                    or CREDIT_LINES.search(text):
                 log(f"(dropped, made up by Whisper) {text}")
                 continue
             kept.append(text)
