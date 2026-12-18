@@ -1,0 +1,57 @@
+"""Transcriber.text keeps real speech and drops Whisper's made-up segments (fake Whisper, no model)."""
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import _env
+from quack import listen
+
+
+def seg(text, logprob=-0.2, no_speech=0.05, compression=1.3):
+    return {"text": f" {text} ", "avg_logprob": logprob, "no_speech_prob": no_speech, "compression_ratio": compression}
+
+
+class FakeWhisper:
+    def __init__(self, segments):
+        self.segments, self.calls = segments, []
+
+    def transcribe(self, audio, **kw):
+        self.calls.append(kw)
+        return {"segments": self.segments}
+
+
+def transcriber(segments, prompt=""):
+    t = object.__new__(listen.Transcriber)
+    t._w, t.model, t.language, t.prompt = FakeWhisper(segments), "m", None, prompt
+    return t
+
+
+class Text(unittest.TestCase):
+    def test_keeps_speech_drops_made_up(self):
+        t = transcriber([seg("Please open the pull request."), seg("Thanks for watching!", no_speech=0.7),
+                         seg("chapter 9 chapter 9 chapter 9"), seg("Subtitles by the Amara.org community"),
+                         seg("and run the tests")])
+        with mock.patch.object(listen, "log"):
+            self.assertEqual(t.text(np.zeros(16000, dtype=np.float32)), "Please open the pull request. and run the tests")
+
+    def test_passes_prompt_and_settings(self):
+        t = transcriber([seg("hello there friend")], prompt="Claude Code")
+        t.text(np.zeros(16000, dtype=np.float32))
+        kw = t._w.calls[0]
+        self.assertEqual(kw["initial_prompt"], "Claude Code")
+        self.assertFalse(kw["condition_on_previous_text"])
+
+    def test_nothing_heard(self):
+        self.assertEqual(transcriber([]).text(np.zeros(160, dtype=np.float32)), "")
+
+
+class DefaultPrompt(unittest.TestCase):
+    def test_english_only(self):
+        self.assertEqual(listen.default_prompt(None), listen.DEFAULT_PROMPT)
+        self.assertEqual(listen.default_prompt("en"), listen.DEFAULT_PROMPT)
+        self.assertEqual(listen.default_prompt("ro"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

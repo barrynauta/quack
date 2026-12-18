@@ -51,6 +51,17 @@ This opens tmux with Claude Code on top and a small voice pane below it:
 - **Close the terminal to stop.** Quitting Claude, closing the terminal window or detaching ends the quack
   session, and the mic is free again.
 
+## Tests
+
+```sh
+.venv/bin/python -m unittest discover -s tests -t tests
+```
+
+About 60 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
+Claude Code's screen (input box, permission prompts, the busy spinner), the send gate (held text, Enter only
+after a second look, no leading `!` or `/`), the hooks and the config reader. They need no mic, model or
+tmux and use a throwaway HOME. GitHub Actions runs them on every pull request.
+
 ## Echo cancellation
 
 With speakers, the mic hears Claude's own voice almost as loud as yours. No loudness rule tells the two apart
