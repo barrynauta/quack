@@ -197,6 +197,13 @@ uv run --project quack quack-listen --target %3      # tmux pane id of Claude Co
 
 Not an Anthropic product; it drives the Claude Code CLI you already have.
 
+## Sibling: Paddle
+
+[Paddle](https://github.com/barrynauta/paddle) is Quack's sibling. Quack gives Claude Code ears and a voice;
+Paddle gives it hands on the desktop: an MCP server that reads and operates macOS apps through the
+accessibility tree, not screenshots. They work nicely together: you ask out loud, and Claude can read a window,
+press a button or fill in a field in another app while it answers. Each runs fine on its own.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Quack started in [mac-apps](https://github.com/barrynauta/mac-apps) and moved here with its history on 17 Dec 2026.
