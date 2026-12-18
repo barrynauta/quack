@@ -93,9 +93,9 @@ def main() -> None:
     if os.fork():  # return to Claude Code at once; speak in the background
         return
     os.setsid()
-    STATE.mkdir(parents=True, exist_ok=True)
+    os.umask(0o077)  # last holds the text of Claude's reply: readable by you only
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     subprocess.run(["pkill", "-x", "say"], capture_output=True)
-    STATE.mkdir(parents=True, exist_ok=True)
     (STATE / "pid").write_text(str(os.getpid()))
     (STATE / "last").write_text(text)  # the listener uses it to ignore its own echo
     music.lower(DUCK)
