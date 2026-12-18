@@ -197,6 +197,30 @@ uv run --project quack quack-listen --target %3      # tmux pane id of Claude Co
 
 Not an Anthropic product; it drives the Claude Code CLI you already have.
 
+## FAQ: why not quick write or `/voice`?
+
+Anthropic has two voice inputs of its own. Both are good, and they do a different job:
+
+- **Quick write** (beta in the Claude desktop app, Dec 2026) is dictation for almost any app on your computer:
+  hold a shortcut, talk, and the text appears where the cursor is. A second shortcut asks Claude to draft or
+  edit text. It does not read anything back to you.
+- **`/voice`** in Claude Code turns your speech into a prompt, by holding a key or tapping it. Claude's answer
+  stays on screen.
+
+Quack is for a spoken conversation with Claude Code:
+
+| | Quick write | `/voice` | Quack |
+|---|---|---|---|
+| Where | Almost any app | Claude Code | Claude Code (in tmux) |
+| Start talking | Hold a shortcut | Hold or tap a key | Just talk, the mic stays open |
+| Sends the prompt | You do | You do | When you stop talking |
+| Reads the answer aloud | No | No | Yes |
+| Talk over an answer to stop it | No | No | Yes |
+| Speech recognition | Anthropic | Anthropic | Whisper, on your Mac |
+| Platforms | Mac, Windows, Linux | Where Claude Code runs | Mac, Apple silicon |
+
+They mix fine: use quick write in your mail and chat apps, and Quack when you work with Claude Code hands-free.
+
 ## Sibling: Paddle
 
 [Paddle](https://github.com/barrynauta/paddle) is Quack's sibling. Quack gives Claude Code ears and a voice;
