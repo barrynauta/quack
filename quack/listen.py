@@ -322,6 +322,9 @@ class Sender:
         if self.dry or not self.target:
             log(f"(not sent) {text}")
             return
+        if self.paused:
+            log(f"(paused, not sent) {text}")
+            return
         if self.typed_without_enter:  # more words after text that waited: they join it on the same line
             text = " " + text
         self.typed_without_enter = False
@@ -519,6 +522,27 @@ def frames_from_inject(folder: str, q: "queue.Queue[np.ndarray]") -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def decide(text: str, *, during_reply: bool, was_barge: bool, prompt: str | None) -> tuple[str, str]:
+    """What to do with one transcript: ("drop", why), ("pause", ""), ("resume", ""), ("send_word", "")
+    or ("send", ""). An empty why drops without a log line (silence, Whisper's noise words)."""
+    n = norm(text)
+    if n in HALLUCINATIONS or not n:
+        return "drop", ""
+    if prompt and n in norm(prompt):  # Whisper "hears" its own hint words in noise or music
+        return "drop", "dropped, Whisper's hint words"
+    if during_reply and n not in BARGE_COMMANDS and is_echo(text):
+        return "drop", "ignored, my own voice"
+    if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
+        return "drop", "dropped, short interruption, probably my own voice"
+    if n in ("pause listening", "stop listening"):
+        return "pause", ""
+    if n in ("resume listening", "start listening"):
+        return "resume", ""
+    if n in SEND_WORDS:
+        return "send_word", ""
+    return "send", ""
+
+
 def frames_from_file(path: str, q: "queue.Queue[np.ndarray]") -> None:
     """Test input: any audio file, decoded by ffmpeg to 16 kHz mono, then 3 s of silence."""
     raw = subprocess.run(
@@ -647,31 +671,24 @@ def run(args) -> None:
             if not args.file:  # drop what queued up while Whisper ran, except the newest 300 ms
                 while q.qsize() > PREROLL:
                     q.get_nowait()
-            n = norm(text)
-            if n in HALLUCINATIONS or not n:
+            action, why = decide(text, during_reply=during_reply, was_barge=was_barge, prompt=args.prompt)
+            if action == "drop":
+                if why:
+                    log(f"({why}) {text}")
                 continue
-            if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
-                log(f"(dropped, Whisper's hint words) {text}")
-                continue
-            if during_reply and n not in BARGE_COMMANDS and is_echo(text):
-                log(f"(ignored, my own voice) {text}")
-                continue
-            if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
-                log(f"(dropped, short interruption, probably my own voice) {text}")
-                continue
-            if n in ("pause listening", "stop listening"):
+            if action == "pause":
                 paused = True
                 sender.pause()
                 log("paused; say 'resume listening'")
                 continue
-            if n in ("resume listening", "start listening"):
+            if action == "resume":
                 paused = False
                 sender.resume()
                 log("listening again")
                 continue
             if paused:
                 continue
-            if n in SEND_WORDS and sender.press_enter():
+            if action == "send_word" and sender.press_enter():
                 continue
             log(f"you: {text}")
             sender.send(text)
