@@ -1,7 +1,7 @@
 #!/bin/bash
 # quack [claude args...]: Claude Code in tmux, with a hands-free voice pane under it.
 # Talk, and your words go to Claude; replies are spoken ("$DIR/bin/quack-voice" on). Talk over a reply to stop it.
-# Ctrl+C in the voice pane stops listening; quitting Claude closes both.
+# Ctrl+C in the voice pane stops listening; quitting Claude or closing the terminal closes both.
 set -euo pipefail
 if [ -z "${TMUX:-}" ] && ! [ -t 0 -a -t 1 ]; then
   echo "quack needs a real terminal: run it in a Warp tab, not with ! inside Claude Code." >&2
@@ -9,8 +9,12 @@ if [ -z "${TMUX:-}" ] && ! [ -t 0 -a -t 1 ]; then
 fi
 DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 NAME="quack-$(basename "$PWD" | tr -c 'a-zA-Z0-9\n' '-')-$$"
-ARGS=""
-for a in "$@"; do ARGS+=" $(printf '%q' "$a")"; done
+
+# Older installs put the speak hook in ~/.claude/settings.json, for every Claude Code session on the Mac.
+# The hooks now come with this session only (hooks/settings.json); the installer removes the old one.
+if grep -q 'quack/hooks/speak.py' "$HOME/.claude/settings.json" 2>/dev/null; then
+  echo "quack: the old global speak hook is still in ~/.claude/settings.json; run ./install.sh again to remove it." >&2
+fi
 
 "$DIR/bin/quack-voice" on >/dev/null
 # Echo cancellation helper (Swift): build it the first time and after every change to its source.
@@ -29,14 +33,25 @@ fi
 
 # Own tmux server (-L quack), started from this terminal. macOS gives the microphone to the app that
 # started the tmux server: an old server started elsewhere gets silent audio (all zeros), no error.
-T="tmux -L quack"
+T=(tmux -L quack)
+ENV=(-e "QUACK_DIR=$DIR" -e "QUACK_SESSION=$NAME" -e "QUACK_OPTS=${QUACK_OPTS:-}")
+if [ -n "${QUACK_CONFIG:-}" ]; then ENV+=(-e "QUACK_CONFIG=$QUACK_CONFIG"); fi
 
-# zsh -i so the claude wrapper function in ~/.zshrc is loaded
-$T new-session -d -s "$NAME" -c "$PWD" "zsh -ic 'claude$ARGS'; tmux -L quack kill-session -t $NAME"
-CPANE=$($T display-message -p -t "$NAME" '#{pane_id}')
-$T split-window -v -l 7 -t "$NAME" -c "$PWD" \
-  "uv run --quiet --project '$DIR' quack-listen --target '$CPANE' ${QUACK_OPTS:-}; read -r -p 'voice stopped, Enter to close'"
-$T select-pane -t "$CPANE"
+# Closing the terminal (or detaching) ends this session: the listener stops and the mic is free again.
+# The tmux server goes too when no other quack session uses it.
+cleanup() {
+  trap - EXIT HUP INT TERM
+  "${T[@]}" kill-session -t "$NAME" 2>/dev/null || true
+  "${T[@]}" has-session 2>/dev/null || "${T[@]}" kill-server 2>/dev/null || true
+  rm -f "$HOME/.cache/quack/sessions/$NAME"
+}
+trap cleanup EXIT HUP INT TERM
+
+# The panes run bin/quack-pane with real arguments, not a shell string, so any argument reaches claude unchanged.
+"${T[@]}" new-session -d -s "$NAME" -c "$PWD" "${ENV[@]}" "$DIR/bin/quack-pane" claude "$@"
+CPANE=$("${T[@]}" display-message -p -t "$NAME" '#{pane_id}')
+"${T[@]}" split-window -v -l 7 -t "$NAME" -c "$PWD" "${ENV[@]}" -e "QUACK_TARGET=$CPANE" "$DIR/bin/quack-pane" listen
+"${T[@]}" select-pane -t "$CPANE"
 
 # Inside another tmux: attach nested (TMUX unset), since switch-client cannot cross servers.
-TMUX= exec $T attach -t "$NAME"
+TMUX= "${T[@]}" attach -t "$NAME" || true

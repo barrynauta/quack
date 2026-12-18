@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code Stop hook: read Claude's last reply aloud while ~/.config/quack-voice exists.
+Only in a quack session: bin/quack passes this hook with claude --settings hooks/settings.json and sets
+QUACK_SESSION, so other Claude Code sessions on the Mac (desktop app, scheduled runs) stay quiet.
 Speaks a short version (no markdown, tables, code or links), lowers Apple Music or Spotify while it talks,
 and a new reply cuts off the one still speaking. Toggle: quack-voice on|off.
 The voice is Kokoro af_heart through the resident speaker quack/kokoro_speaker.py, started here on demand;
@@ -79,7 +81,7 @@ def kokoro_say(text: str) -> bool:
 
 
 def main() -> None:
-    if not FLAG.exists():
+    if not FLAG.exists() or not os.environ.get("QUACK_SESSION"):
         return
     try:
         data = json.load(sys.stdin)
@@ -103,7 +105,8 @@ def main() -> None:
         while SPEAKING.exists() and time.monotonic() < end:
             time.sleep(0.2)
     else:
-        subprocess.run(["say", "-v", VOICE, text])
+        # Text through stdin, not as an argument: a reply that starts with "- " would be read as an option
+        subprocess.run(["say", "-v", VOICE, "-f", "-"], input=text.encode())
     if (STATE / "pid").read_text() == str(os.getpid()):
         music.restore()
 

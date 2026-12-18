@@ -4,7 +4,11 @@
 #   ./install.sh               install (asks before the optional Kokoro voice, about 1 GB)
 #   ./install.sh --yes         install without questions, Kokoro included
 #   ./install.sh --no-kokoro   install without Kokoro: the Mac's own voice speaks
-#   ./install.sh --uninstall   remove the hook and commands (keeps your config and the downloaded models)
+#   ./install.sh --uninstall   remove the commands (keeps your config and the downloaded models)
+#
+# Claude Code's hooks for quack (spoken replies, busy/idle) are in hooks/settings.json and come only with
+# the sessions quack starts (claude --settings). Nothing is added to ~/.claude/settings.json; an old quack
+# hook there from an earlier install is removed.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -12,7 +16,6 @@ BIN="$HOME/.local/bin"
 SETTINGS="$HOME/.claude/settings.json"
 CONFIG="$HOME/.config/quack/config.toml"
 KOKORO_VENV="$HOME/.venvs/kokoro"
-HOOK="/usr/bin/python3 $DIR/hooks/speak.py"
 
 KOKORO=ask
 UNINSTALL=0
@@ -21,7 +24,7 @@ for a in "$@"; do
     --yes|-y) KOKORO=yes ;;
     --no-kokoro) KOKORO=no ;;
     --uninstall) UNINSTALL=1 ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $a (see --help)" >&2; exit 2 ;;
   esac
 done
@@ -30,42 +33,33 @@ say_step() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31m✗\033[0m %s\n' "$1" >&2; exit 1; }
 
-# Add or remove our Stop hook in Claude Code's settings.json, keeping everything else as it is.
-hook() {
-  /usr/bin/python3 - "$1" "$SETTINGS" "$HOOK" <<'EOF'
+# Remove the Stop hook that earlier installs put in Claude Code's settings.json (it made every Claude Code
+# session on the Mac speak). Everything else in the file stays as it is; a backup is made first.
+remove_global_hook() {
+  /usr/bin/python3 - "$SETTINGS" <<'EOF'
 import json, shutil, sys, time
 from pathlib import Path
-action, path, command = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+path = Path(sys.argv[1])
 data = json.loads(path.read_text()) if path.exists() else {}
-stop = data.setdefault("hooks", {}).setdefault("Stop", [])
+stop = data.get("hooks", {}).get("Stop", [])
 ours = lambda h: "quack/hooks/speak.py" in h.get("command", "")
-found = [h for group in stop for h in group.get("hooks", []) if ours(h)]
-present = bool(found)
-if action == "add" and present and all(h.get("command") == command for h in found):
-    print("already there"); sys.exit(0)
-if action == "remove" and not present:
-    print("not there"); sys.exit(0)
-if path.exists():
-    shutil.copy(path, f"{path}.bak-quack-{time.strftime('%Y%m%d-%H%M%S')}")
-if action == "add" and present:  # the clone moved: point the hook at this one
-    for h in found:
-        h["command"] = command
-elif action == "add":
-    stop.append({"hooks": [{"type": "command", "command": command, "timeout": 10}]})
-else:
-    for group in stop:
-        group["hooks"] = [h for h in group.get("hooks", []) if not ours(h)]
-    data["hooks"]["Stop"] = [g for g in stop if g.get("hooks")]
-path.parent.mkdir(parents=True, exist_ok=True)
+if not any(ours(h) for group in stop for h in group.get("hooks", [])):
+    print("none"); sys.exit(0)
+shutil.copy(path, f"{path}.bak-quack-{time.strftime('%Y%m%d-%H%M%S')}")
+for group in stop:
+    group["hooks"] = [h for h in group.get("hooks", []) if not ours(h)]
+data["hooks"]["Stop"] = [g for g in stop if g.get("hooks")]
+if not data["hooks"]["Stop"]:
+    del data["hooks"]["Stop"]
 path.write_text(json.dumps(data, indent=2) + "\n")
-print(("updated to this folder" if present else "added") if action == "add" else "removed")
+print(f"removed (backup next to {path})")
 EOF
 }
 
 if [ "$UNINSTALL" = 1 ]; then
   say_step "Removing Quack"
   "$BIN/quack-voice" off >/dev/null 2>&1 || true
-  ok "Claude Code hook: $(hook remove) (backup next to $SETTINGS)"
+  ok "old global hook in $SETTINGS: $(remove_global_hook)"
   for c in quack quack-voice; do
     if [ -L "$BIN/$c" ] && [[ "$(readlink "$BIN/$c")" == "$DIR/"* ]]; then rm "$BIN/$c"; ok "removed $BIN/$c"; fi
   done
@@ -112,7 +106,7 @@ if [ ! -f "$CONFIG" ]; then
 else
   ok "settings: $CONFIG (kept yours)"
 fi
-ok "Claude Code hook: $(hook add)"
+ok "old global hook in $SETTINGS: $(remove_global_hook) (quack passes its hooks to its own sessions only)"
 "$DIR/bin/quack-voice" on >/dev/null
 ok "spoken replies on (quack-voice off to stop)"
 

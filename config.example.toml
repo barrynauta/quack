@@ -16,6 +16,9 @@ kokoro_idle_min = 30          # the Kokoro speaker quits after this many minutes
 [listen]
 language = ""                 # "" detects the language; "en" or "nl" forces one
 prompt = "Claude Code, GitHub, pull request, commit, branch, terminal."  # words Whisper should expect
+                              # other languages: a short sentence in that language works best, e.g.
+                              # prompt = "Bună, lucrăm la cod cu Claude Code."  (with language = "ro")
+drop_phrases = []             # lines Whisper makes up from noise, never sent, e.g. ["see you next time"]
 model = "mlx-community/whisper-large-v3-turbo"
 end_silence_s = 0.8           # this much silence ends your turn
 barge_hold_s = 0.45           # talk this long over a reply to stop it

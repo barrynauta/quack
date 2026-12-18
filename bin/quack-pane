@@ -1,0 +1,25 @@
+#!/bin/bash
+# quack-pane claude [args...] | listen: what runs inside the two tmux panes that bin/quack opens.
+# A script with real arguments, so arguments with quotes or spaces reach claude unchanged, and bash
+# (not tmux's default shell) runs the lines after the listener.
+# bin/quack sets QUACK_DIR, QUACK_SESSION and, for the voice pane, QUACK_TARGET (the Claude pane).
+case "${1:-}" in
+  claude)
+    shift
+    # zsh -i, so a claude wrapper function in ~/.zshrc is loaded; "$@" are the user's arguments, untouched.
+    # --settings adds the quack hooks (spoken replies, busy/idle) to this session only.
+    zsh -ic 'claude --settings "$QUACK_DIR/hooks/settings.json" "$@"' zsh "$@"
+    tmux kill-session -t "$QUACK_SESSION" 2>/dev/null
+    ;;
+  listen)
+    # QUACK_OPTS is split into words on purpose: "--language nl --no-aec".
+    # shellcheck disable=SC2086
+    uv run --quiet --project "$QUACK_DIR" quack-listen --target "$QUACK_TARGET" ${QUACK_OPTS:-}
+    if [ $? = 3 ]; then
+      echo "No voice in this quack: another quack already listens to the mic (see above)."
+      echo "Claude above works with the keyboard. Close the other quack, then start this one again for voice."
+    fi
+    read -r -p 'voice stopped, Enter to close '
+    ;;
+  *) echo "usage: quack-pane claude [args...] | listen" >&2; exit 2 ;;
+esac
