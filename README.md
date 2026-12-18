@@ -34,10 +34,16 @@ This opens tmux with Claude Code on top and a small voice pane below it:
 - **You talk.** The mic stays open. A voice detector (webrtcvad) hears when you start and stop, Whisper
   (`mlx-whisper`, `whisper-large-v3-turbo`, local on Apple silicon) turns it into text, and the text is typed
   into Claude Code with Enter. Talking and typing mix freely.
+- **Only when Claude waits for you.** Text goes in only when Claude is idle and its input box is on screen.
+  While Claude works, or shows a permission prompt, what you say waits (the voice pane shows
+  "held: waiting for Claude") and goes in as one message when Claude is ready. So Enter never chooses
+  "1. Yes" in a permission prompt for you.
 - **Claude answers out loud.** The Stop hook `hooks/speak.py` speaks a short version of each reply (no code,
   tables or links; long replies stop after about 450 characters with "The rest is on screen.").
 - **Talk over a reply to stop it.** The reply stops and your words go through.
 - **"Pause listening"** stops sending; **"resume listening"** starts again.
+- **Close the terminal to stop.** Quitting Claude, closing the terminal window or detaching ends the quack
+  session, and the mic is free again.
 
 ## Echo cancellation
 
@@ -79,20 +85,25 @@ cd quack && ./install.sh
 ```
 
 The installer checks your Mac, installs what is missing (uv, tmux and ffmpeg via Homebrew), builds the echo
-cancellation helper, puts `quack` and `quack-voice` in `~/.local/bin`, adds the speak hook to
-`~/.claude/settings.json` (backup first, never twice) and asks before installing the Kokoro voice (about 1 GB;
-without it the Mac's own voice speaks). It is safe to run again.
+cancellation helper, puts `quack` and `quack-voice` in `~/.local/bin` and asks before installing the Kokoro
+voice (about 1 GB; without it the Mac's own voice speaks). It is safe to run again.
+
+The installer does not touch `~/.claude/settings.json`. Quack's hooks (the spoken reply, and busy or idle for
+the listener) are in `hooks/settings.json`, and `quack` gives them only to the Claude Code it starts
+(`claude --settings`). Other Claude Code sessions on your Mac (the desktop app, scheduled runs) stay quiet.
+An older Quack put the speak hook in `~/.claude/settings.json` for every session: run `./install.sh` again
+and it is removed (backup first).
 
 ```
 ./install.sh --yes          # no questions, Kokoro included
 ./install.sh --no-kokoro    # without Kokoro
-./install.sh --uninstall    # remove the hook and the commands; keeps your settings and downloaded models
+./install.sh --uninstall    # remove the commands; keeps your settings and downloaded models
 ```
 
 Then run `quack` in a project folder. The first start downloads the Whisper model (about 1.6 GB, to
 `~/.cache/huggingface`) and macOS asks once for microphone access for your terminal app.
-`quack-voice on|off` switches spoken replies on or off, also outside quack; `quack-voice reload` restarts the
-Kokoro speaker after a settings change.
+`quack-voice on|off` switches spoken replies on or off (`quack` turns them on when it starts);
+`quack-voice reload` restarts the Kokoro speaker after a settings change.
 
 ## Configure
 
@@ -115,7 +126,8 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[voice] playback` | `"direct"` | `"aec"`: play through the echo canceller's output (quieter, thinner, like a call) |
 | `[voice] kokoro_idle_min` | `30` | the Kokoro speaker quits after this many idle minutes |
 | `[listen] language` | `""` | `""` detects; `"en"` or `"nl"` forces a language |
-| `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon |
+| `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon. With another language than English: none, see below |
+| `[listen] drop_phrases` | `[]` | lines Whisper makes up from noise in your language, never sent, e.g. `["see you next time"]` |
 | `[listen] model` | `whisper-large-v3-turbo` | any mlx-whisper model |
 | `[listen] end_silence_s` | `0.8` | this much silence ends your turn |
 | `[listen] barge_hold_s` | `0.45` | talk this long over a reply to stop it... |
@@ -139,8 +151,21 @@ it. Only the spoken answer needs a voice for your language. Three steps:
 
 ```toml
 [listen]
-language = "ro"                           # ISO code: ro, nl, de, fr, es, pl, ...
-prompt = "Claude Code, GitHub, commit"    # optional: names and jargon, in your language
+language = "ro"                                    # ISO code: ro, nl, de, fr, es, pl, ...
+prompt = "Bună, lucrăm la cod cu Claude Code."     # a short sentence in your language
+```
+
+Give the prompt as a short sentence in your language, not a list of English words. With Romanian and the
+English word list, Whisper wrote "Da" in Cyrillic letters and "Opțiunea B" as "Opción AB"; a Romanian sentence
+fixed both. When you force a language other than English and set no prompt, Quack uses none.
+
+In silence or room noise Whisper sometimes "hears" a line from a video, like "thanks for watching" or
+"see you at my next recipe". Quack drops these: short bits Whisper is unsure of, and common outros in several
+languages. If one in your language still gets through, add it:
+
+```toml
+[listen]
+drop_phrases = ["ne vedem data viitoare"]           # a line that contains one of these is not sent
 ```
 
 **2. Does Kokoro have a voice for your language?** Kokoro speaks American and British English, Spanish, French,
@@ -176,7 +201,9 @@ cut_text = "Restul este pe ecran."
 
 ## Options
 
-Set `QUACK_OPTS` for the voice pane, or run the listener on its own next to a Claude Code tmux pane:
+Set `QUACK_OPTS` for the voice pane, or run the listener on its own next to a Claude Code tmux pane.
+On its own it has no busy or idle hooks, so it only checks the screen: it sends when the input box shows and
+no permission prompt.
 
 ```
 uv run --project quack quack-listen --target %3      # tmux pane id of Claude Code
@@ -192,7 +219,11 @@ uv run --project quack quack-listen --target %3      # tmux pane id of Claude Co
 
 - `quack` runs its own tmux server (`tmux -L quack`). macOS gives the microphone to the app that started the
   tmux server; in an older server started elsewhere the mic records silence without an error.
-- Permission prompts in Claude Code still need the keyboard: "yes" by voice is typed as text, not chosen.
+- Permission prompts in Claude Code still need the keyboard: what you say then waits until the prompt is gone.
+- One quack listens at a time. A second `quack` (in another folder) opens Claude as usual, but its voice pane
+  says another quack already has the mic, and does not listen. Close the first one for voice in the second.
+- Pressing Esc stops Claude without the hook that says it is idle. Quack then waits until the input box has
+  been calm for 3 seconds before it sends.
 - Replies are spoken after Claude finishes, not sentence by sentence while it writes.
 
 Not an Anthropic product; it drives the Claude Code CLI you already have.

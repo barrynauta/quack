@@ -4,7 +4,7 @@ Every setting is optional; see config.example.toml for all of them and their def
 wins over an environment variable, which wins over this file, which wins over the default.
 
 The Stop hook runs on the macOS system Python (3.9, no tomllib), so this file also reads the simple subset
-Quack needs by itself: [sections], key = "string", number, true or false, and # comments.
+Quack needs by itself: [sections], key = "string", number, true or false, ["one", "line", "lists"], # comments.
 Kept free of other imports, so the hook and the Kokoro speaker can load it from their own Pythons.
 """
 from __future__ import annotations
@@ -19,6 +19,12 @@ PATH = Path(os.environ.get("QUACK_CONFIG") or Path.home() / ".config" / "quack" 
 
 def _value(raw: str):
     raw = raw.strip()
+    if raw[:1] == "[":  # a list of strings on one line: ["a", "b"]
+        item = r'"(?:[^"\\]|\\.)*"|\'[^\']*\''
+        body = re.match(rf"\[((?:\s*(?:{item})\s*,?)*)\s*\]", raw)
+        if not body:
+            raise ValueError(f"expected a list of strings: {raw}")
+        return [m[1:-1].replace("\\\"", "\"") for m in re.findall(item, body.group(1))]
     if raw[:1] in "\"'":
         q = raw[0]
         end = raw.index(q, 1)
@@ -78,3 +84,8 @@ def get(section: str, key: str, default, env: str | None = None):
         print(f"quack: {section}.{key} should be like {default!r}; using that", file=sys.stderr)
         return default
     return value
+
+
+def has(section: str, key: str) -> bool:
+    """True when the config file sets this key (to tell "not set" from "set to the default")."""
+    return key in _DATA.get(section, {})

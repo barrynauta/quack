@@ -6,12 +6,20 @@ Claude Code. Replies are spoken by the Stop hook hooks/speak.py. Talking while a
 spoken stops it (barge-in).
 
 Say "pause listening" to stop sending, "resume listening" to start again.
+
+Text is sent only while Claude waits for you: hooks/state.py marks the session busy or idle, and the
+screen must show Claude Code's input box, not a permission prompt (Enter there would choose "1. Yes").
+What you say meanwhile waits in a queue and goes out together when Claude is ready.
+Only one listener uses the mic at a time (a lock file); a second one says so and stops.
 """
 
 import argparse
-import socket
 import collections
 import difflib
+import fcntl
+import os
+import signal
+import socket
 import queue
 import re
 import subprocess
@@ -46,8 +54,14 @@ SHORT_BARGE_OK = {"stop", "wait", "stop it", "stop talking", "hold on", "pause",
                   "next", "again", "continue"}
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
 MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
-# Words Whisper should expect; biases spelling, not content
-PROMPT = config.get("listen", "prompt", "Claude Code, GitHub, pull request, commit, branch, terminal.")
+# Words Whisper should expect; biases spelling, not content. This English word list pulls other languages
+# towards English or Spanish spelling (Romanian "Opțiunea B" became "Opción AB", "Da" came out in Cyrillic),
+# so when another language is forced there is no default prompt: set a short sentence in that language.
+DEFAULT_PROMPT = "Claude Code, GitHub, pull request, commit, branch, terminal."
+
+
+def default_prompt(language: str | None) -> str:
+    return config.get("listen", "prompt", DEFAULT_PROMPT if language in (None, "", "en") else "")
 SPOKEN = Path.home() / ".cache" / "quack" / "last"
 DUCK_MUSIC = config.get("listen", "duck_music", True)
 MUSIC_VOLUME = config.get("voice", "music_volume", 0.25)
@@ -55,12 +69,27 @@ MUSIC_BACK_S = config.get("listen", "music_back_after_s", 2.0)  # music comes ba
 KOKORO_SOCK = Path.home() / ".cache" / "quack" / "kokoro.sock"  # resident Kokoro speaker
 KOKORO_SPEAKING = Path.home() / ".cache" / "quack" / "speaking"  # exists while Kokoro speaks
 KOKORO_PLAYING = Path.home() / ".cache" / "quack" / "playing"  # exists once sound has actually started
+SESSIONS = Path.home() / ".cache" / "quack" / "sessions"  # busy or idle per quack session (hooks/state.py)
+MIC_LOCK = Path.home() / ".cache" / "quack" / "listener.lock"  # one listener on the mic at a time
 
 # Things Whisper says when it hears only noise
 # Lines Whisper learned from video subtitles and "hears" in room noise, with ever new web addresses
 # ("For more information, visit www.fema.gov.au"), so an exact list cannot catch them.
+# Whisper does this in every language, so a few common outros in other languages are here too
+# ("ne vedem la următoarea rețetă", see you at my next recipe, came from room noise once).
 CREDIT_LINES = re.compile(r"for more information,? (visit|go to|please)|subtitles? (by|created)|amara\.org"
-                          r"|(like and|please) subscribe|transcribed by|translated by", re.I)
+                          r"|(like and|please) subscribe|transcribed by|translated by|next recipe"
+                          r"|untertitel|danke f(ü|ue)rs zuschauen|ondertiteling|ondertiteld door|bedankt voor het kijken"
+                          r"|sous-titr|merci d'avoir regard|abonnez-vous|suscr[ií]bete|gracias por ver|subt[ií]tulos"
+                          r"|iscriviti|grazie per la visione|sottotitoli|inscreva-se|obrigad[oa] por assistir|legendas"
+                          r"|abona[țţt]i-v[ăa]|v[ăa] mul[țţt]umesc pentru vizionare|subtitr[ăa]ri|urm[ăa]toarea re[țţt]et"
+                          r"|napisy|subskrybuj|dzi[ęe]kuj[ęe] za obejrzenie|субтитр|подписывайтесь|продолжение следует"
+                          r"|спасибо за просмотр", re.I)
+# Your own lines to drop, in any language: [listen] drop_phrases = ["...", "..."] (case does not matter)
+DROP_PHRASES = [p.lower() for p in config.get("listen", "drop_phrases", []) if isinstance(p, str) and p.strip()]
+SHORT_WORDS = 3  # a segment this short is kept only when Whisper is fairly sure of it
+SHORT_MIN_LOGPROB = -0.7
+SHORT_MAX_NO_SPEECH = 0.3
 HALLUCINATIONS = {
     "", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
     "thank you for watching", "bye", ".", "...", "okay.", "so", "uh", "um",
@@ -73,7 +102,8 @@ def log(msg: str) -> None:
 
 
 def norm(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", "", text.lower()).strip()
+    """Lower case letters, digits and spaces, in any script (Romanian, Cyrillic, ...)."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]+|_", "", text.lower())).strip()
 
 
 class Speaker:
@@ -183,17 +213,107 @@ def is_echo(text: str) -> bool:
     return difflib.SequenceMatcher(None, heard, spoken).find_longest_match().size > 0.6 * len(heard)
 
 
+RULE = re.compile(r"^\s*[╭╰]?[─━]{10,}[╮╯]?\s*$")  # the horizontal lines above and below Claude Code's input box
+PROMPT_LINE = re.compile(r"^\s*(❯|>)(\s|$)")  # the input line: "❯ " (older versions: "│ > " inside a box)
+OPTION = re.compile(r"^\s*(❯|>)?\s*\d+\.\s")  # "❯ 1. Yes": a menu, not the input box
+DIALOG = re.compile(r"do you want to|\b1\. yes\b|enter to confirm|esc to cancel|\(y/n\)", re.I)
+WORKING = re.compile(r"esc to interrupt", re.I)  # shown under the input box while Claude works
+STALE_BUSY_S = 3.0  # "busy" but the screen shows an idle box this long: Claude was interrupted (Esc), no Stop hook
+
+
+def input_box(screen: str) -> tuple[bool, bool]:
+    """Read Claude Code's screen (tmux capture-pane). Returns (box, working): box is True when the empty
+    or typed-in input box is the last thing on screen, between its two horizontal rules, with no permission
+    dialog or menu; working is True when the footer says Claude is still busy ("esc to interrupt").
+    When in doubt the answer is False: holding a sentence is better than pressing Enter on "1. Yes"."""
+    lines = [l.replace("│", " ").rstrip() for l in screen.splitlines()]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    for i in range(len(lines) - 1, -1, -1):
+        line = lines[i]
+        if not PROMPT_LINE.match(line) or OPTION.match(line):
+            continue
+        above = next((l for l in reversed(lines[:i]) if l.strip()), "")
+        below = lines[i + 1:]
+        if not RULE.match(above) or not any(RULE.match(l) for l in below):
+            return False, False
+        rest = "\n".join(below)
+        if DIALOG.search(rest) or any(OPTION.match(l) for l in below):
+            return False, False
+        return True, bool(WORKING.search(rest))
+    return False, False
+
+
+class Gate:
+    """Decides when text may go to Claude: the session is idle (hooks/state.py) and the screen shows the
+    input box. Without a state file (listener started by hand next to Claude) only the screen counts."""
+
+    def __init__(self, target: str, state: Path | None) -> None:
+        self.target, self.state = target, state
+        self.idle_screen_since = 0.0
+
+    def _state(self) -> str:
+        try:
+            return self.state.read_text().strip() if self.state else ""
+        except OSError:
+            return ""
+
+    def _screen(self) -> str:
+        r = subprocess.run(["tmux", "capture-pane", "-p", "-t", self.target], capture_output=True, text=True)
+        return r.stdout if r.returncode == 0 else ""
+
+    def ready(self) -> bool:
+        box, working = input_box(self._screen())
+        now = time.monotonic()
+        if not box or working:
+            self.idle_screen_since = 0.0
+            return False
+        if not self.idle_screen_since:
+            self.idle_screen_since = now
+        if self._state() == "busy":
+            # Esc stops Claude without the Stop hook, so "busy" can stay behind. A calm input box for a few
+            # seconds, with no "esc to interrupt", means Claude waits after all.
+            return now - self.idle_screen_since >= STALE_BUSY_S
+        return True
+
+
 class Sender:
-    def __init__(self, target: str | None, dry: bool) -> None:
+    """Types text into Claude Code with Enter, but only when Gate says Claude waits for input.
+    Text said in the meantime waits here and goes out as one message."""
+
+    def __init__(self, target: str | None, dry: bool, state: Path | None) -> None:
         self.target, self.dry = target, dry
+        self.gate = Gate(target, state) if target and not dry else None
+        self.waiting: list[str] = []
+        self.checked = 0.0
+        self.held = False
 
     def send(self, text: str) -> None:
         if self.dry or not self.target:
             log(f"(not sent) {text}")
             return
+        self.waiting.append(text)
+        if not self.flush():
+            self.held = True
+            log("held: waiting for Claude" + (f" ({len(self.waiting)} waiting)" if len(self.waiting) > 1 else ""))
+
+    def tick(self) -> None:
+        """Called for every mic frame: send what waits once Claude is ready (checked every 0.3 s)."""
+        if self.waiting and time.monotonic() - self.checked > 0.3:
+            self.flush()
+
+    def flush(self) -> bool:
+        self.checked = time.monotonic()
+        if not self.waiting or not self.gate.ready():
+            return not self.waiting
+        text = " ".join(self.waiting)
+        if self.held:
+            log(f"sent what waited: {text}")
+        self.waiting, self.held = [], False
         subprocess.run(["tmux", "send-keys", "-t", self.target, "-l", text], check=False)
         time.sleep(0.05)
         subprocess.run(["tmux", "send-keys", "-t", self.target, "Enter"], check=False)
+        return True
 
 
 class Transcriber:
@@ -214,14 +334,43 @@ class Transcriber:
             text = s["text"].strip()
             if s.get("no_speech_prob", 0) >= 0.6:
                 continue
-            # Made-up text: Whisper's own signs (looping output compresses well, low confidence)
-            # and a phrase repeated over and over
-            if s.get("compression_ratio", 0) > 2.4 or s.get("avg_logprob", 0) < -1.0 or repeats(text) \
-                    or CREDIT_LINES.search(text):
+            if made_up(text, s.get("avg_logprob", 0), s.get("no_speech_prob", 0), s.get("compression_ratio", 0)):
                 log(f"(dropped, made up by Whisper) {text}")
                 continue
             kept.append(text)
         return " ".join(kept).strip()
+
+
+def made_up(text: str, logprob: float, no_speech: float, compression: float) -> bool:
+    """Whisper's own signs that it made the text up, in any language: looping output compresses well,
+    low confidence, a phrase repeated over and over, a short bit it is unsure of (a word or two from room
+    noise), or a known video outro."""
+    if compression > 2.4 or logprob < -1.0 or repeats(text) or CREDIT_LINES.search(text):
+        return True
+    if len(norm(text).split()) <= SHORT_WORDS and (logprob < SHORT_MIN_LOGPROB or no_speech > SHORT_MAX_NO_SPEECH):
+        return True
+    low = text.lower()
+    return any(p in low for p in DROP_PHRASES)
+
+
+class MicBusy(Exception):
+    pass
+
+
+def lock_mic():
+    """One listener on the mic at a time: a second quack would hear the same voice and type it twice.
+    The lock goes with the process (also when it is killed), so a crash never leaves it behind."""
+    MIC_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    f = open(MIC_LOCK, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.seek(0)
+        raise MicBusy(f.read().strip() or "another listener")
+    f.truncate(0)
+    f.write(f"pid {os.getpid()} in {os.getcwd()}")
+    f.flush()
+    return f
 
 
 def frames_from_mic(q: "queue.Queue[np.ndarray]"):
@@ -322,7 +471,17 @@ def run(args) -> None:
     vad = webrtcvad.Vad(args.vad)
     speaker = Speaker()
     music = Music()
-    sender = Sender(args.target, args.dry_run)
+    uses_mic = not (args.file or args.inject)
+    lock = None
+    if uses_mic:
+        try:
+            lock = lock_mic()
+        except MicBusy as e:
+            log(f"another quack already listens to the mic ({e}); this one does not listen")
+            sys.exit(3)
+    session = os.environ.get("QUACK_SESSION", "")
+    state = SESSIONS / session if re.fullmatch(r"[A-Za-z0-9_.-]+", session) else None
+    sender = Sender(args.target, args.dry_run, state)
     whisper = Transcriber(args.model, args.language, args.prompt)
     q: "queue.Queue[np.ndarray | None]" = queue.Queue()
 
@@ -353,110 +512,117 @@ def run(args) -> None:
     echo = 200.0  # running loudness of our own reply coming back through the mic
     log("listening" + (f", sending to tmux pane {args.target}" if args.target else ", dry run"))
 
-    while True:
-        try:
-            f = q.get(timeout=MIC_QUIET_S)
-        except queue.Empty:
-            # The mic sends a frame every 30 ms, even in a silent room. Nothing for seconds means the
-            # stream died (sleep, long idle, another audio device): start it again.
-            if isinstance(stream, HelperMic):
-                log("(the mic went quiet, restarting echo cancellation)")
-                stream.stop()
-                try:
-                    stream = HelperMic(q)
-                    stream.start()
-                except OSError as e:
-                    log(f"(could not restart echo cancellation: {e}; retrying)")
-            continue
-        if f is None:
-            break
-        rms = float(np.sqrt(np.mean(f.astype(np.float32) ** 2)))
-        speech = vad.is_speech(f.tobytes(), SR)
-        talking_back = speaker.speaking()
-        music.tick(talking_back, bool(turn))
+    try:
+        while True:
+            try:
+                f = q.get(timeout=MIC_QUIET_S)
+            except queue.Empty:
+                # The mic sends a frame every 30 ms, even in a silent room. Nothing for seconds means the
+                # stream died (sleep, long idle, another audio device): start it again.
+                if isinstance(stream, HelperMic):
+                    log("(the mic went quiet, restarting echo cancellation)")
+                    stream.stop()
+                    try:
+                        stream = HelperMic(q)
+                        stream.start()
+                    except OSError as e:
+                        log(f"(could not restart echo cancellation: {e}; retrying)")
+                continue
+            if f is None:
+                break
+            rms = float(np.sqrt(np.mean(f.astype(np.float32) ** 2)))
+            speech = vad.is_speech(f.tobytes(), SR)
+            talking_back = speaker.speaking()
+            music.tick(talking_back, bool(turn))
+            sender.tick()
 
-        if not turn:
-            pre.append(f)
-            if speaker.in_tail() and not talking_back:
-                run_speech = 0
-                continue
-            if speaker.in_learning():
-                # Start of a reply: everything the mic hears is our own voice. Learn it quickly and
-                # unconditionally, or the rule below never learns the echo and the reply stops itself.
-                echo = max(echo, 0.8 * echo + 0.2 * rms)
-                run_speech = 0
-                continue
-            loud = rms > echo * BARGE_FACTOR if talking_back else True
-            # Learn the echo level only from frames that are not a barge-in candidate. Before, your own
-            # voice raised the echo estimate within a few frames, so even shouting never stayed
-            # 2.5x louder for the 300 ms needed and the reply could not be interrupted.
-            if talking_back and not (speech and loud):
-                echo = 0.95 * echo + 0.05 * rms
-            run_speech = run_speech + 1 if (speech and loud) else 0
-            if run_speech >= (BARGE_FRAMES if talking_back else START_FRAMES):
-                if talking_back and args.barge_in:
-                    speaker.stop()
-                    log("(interrupted the reply)")
-                    barged = True
-                elif talking_back:
+            if not turn:
+                pre.append(f)
+                if speaker.in_tail() and not talking_back:
                     run_speech = 0
                     continue
-                turn, silent = list(pre), 0
-                during_reply = talking_back or speaker.in_tail()  # only then can the mic hear our own voice
-                music.down()
-            continue
+                if speaker.in_learning():
+                    # Start of a reply: everything the mic hears is our own voice. Learn it quickly and
+                    # unconditionally, or the rule below never learns the echo and the reply stops itself.
+                    echo = max(echo, 0.8 * echo + 0.2 * rms)
+                    run_speech = 0
+                    continue
+                loud = rms > echo * BARGE_FACTOR if talking_back else True
+                # Learn the echo level only from frames that are not a barge-in candidate. Before, your own
+                # voice raised the echo estimate within a few frames, so even shouting never stayed
+                # 2.5x louder for the 300 ms needed and the reply could not be interrupted.
+                if talking_back and not (speech and loud):
+                    echo = 0.95 * echo + 0.05 * rms
+                run_speech = run_speech + 1 if (speech and loud) else 0
+                if run_speech >= (BARGE_FRAMES if talking_back else START_FRAMES):
+                    if talking_back and args.barge_in:
+                        speaker.stop()
+                        log("(interrupted the reply)")
+                        barged = True
+                    elif talking_back:
+                        run_speech = 0
+                        continue
+                    turn, silent = list(pre), 0
+                    during_reply = talking_back or speaker.in_tail()  # only then can the mic hear our own voice
+                    music.down()
+                continue
 
-        turn.append(f)
-        silent = 0 if speech else silent + 1
-        if silent < END_FRAMES and len(turn) * FRAME < MAX_TURN_S * SR:
-            continue
+            turn.append(f)
+            silent = 0 if speech else silent + 1
+            if silent < END_FRAMES and len(turn) * FRAME < MAX_TURN_S * SR:
+                continue
 
-        audio = np.concatenate(turn).astype(np.float32) / 32768.0
-        turn, run_speech = [], 0
-        music.turn_done()
-        was_barge, barged = barged, False
-        pre.clear()
-        if len(audio) / SR - END_FRAMES * FRAME_MS / 1000 < MIN_SPEECH_S:
-            continue
-        text = whisper.text(audio)
-        if not args.file:  # drop what queued up while Whisper ran, except the newest 300 ms
-            while q.qsize() > PREROLL:
-                q.get_nowait()
-        n = norm(text)
-        if n in HALLUCINATIONS or not n:
-            continue
-        if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
-            log(f"(dropped, Whisper's hint words) {text}")
-            continue
-        if during_reply and n not in SHORT_BARGE_OK and is_echo(text):
-            log(f"(ignored, my own voice) {text}")
-            continue
-        if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
-            log(f"(dropped, short interruption, probably my own voice) {text}")
-            continue
-        if n in ("pause listening", "stop listening"):
-            paused = True
-            log("paused; say 'resume listening'")
-            continue
-        if n in ("resume listening", "start listening"):
-            paused = False
-            log("listening again")
-            continue
-        if paused:
-            continue
-        log(f"you: {text}")
-        sender.send(text)
+            audio = np.concatenate(turn).astype(np.float32) / 32768.0
+            turn, run_speech = [], 0
+            music.turn_done()
+            was_barge, barged = barged, False
+            pre.clear()
+            if len(audio) / SR - END_FRAMES * FRAME_MS / 1000 < MIN_SPEECH_S:
+                continue
+            text = whisper.text(audio)
+            if not args.file:  # drop what queued up while Whisper ran, except the newest 300 ms
+                while q.qsize() > PREROLL:
+                    q.get_nowait()
+            n = norm(text)
+            if n in HALLUCINATIONS or not n:
+                continue
+            if args.prompt and n in norm(args.prompt):  # Whisper "hears" its own hint words in noise or music
+                log(f"(dropped, Whisper's hint words) {text}")
+                continue
+            if during_reply and n not in SHORT_BARGE_OK and is_echo(text):
+                log(f"(ignored, my own voice) {text}")
+                continue
+            if was_barge and len(n.split()) <= 2 and n not in SHORT_BARGE_OK:
+                log(f"(dropped, short interruption, probably my own voice) {text}")
+                continue
+            if n in ("pause listening", "stop listening"):
+                paused = True
+                log("paused; say 'resume listening'")
+                continue
+            if n in ("resume listening", "start listening"):
+                paused = False
+                log("listening again")
+                continue
+            if paused:
+                continue
+            log(f"you: {text}")
+            sender.send(text)
 
-    if stream:
-        stream.stop()
+    finally:
+        if stream:
+            stream.stop()
+        if lock:
+            lock.close()
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--target", help="tmux pane running Claude Code, e.g. %%3")
-    p.add_argument("--language", default=config.get("listen", "language", "") or None, help="force a language, e.g. en or nl (default: detect)")
+    p.add_argument("--language", default=config.get("listen", "language", "") or None,
+                   help="force a language, e.g. en, nl or ro (default: detect)")
     p.add_argument("--model", default=MODEL)
-    p.add_argument("--prompt", default=PROMPT, help="words Whisper should expect ('' for none)")
+    p.add_argument("--prompt", default=None,
+                   help="words Whisper should expect, best a short sentence in your language ('' for none)")
     p.add_argument("--vad", type=int, default=config.get("listen", "vad", 3), choices=[0, 1, 2, 3], help="webrtcvad aggressiveness")
     p.add_argument("--no-barge-in", dest="barge_in", action="store_false", default=config.get("listen", "barge_in", True),
                    help="do not listen while a reply is spoken (use with speakers if echo is a problem)")
@@ -467,6 +633,12 @@ def main() -> None:
     p.add_argument("--inject", metavar="FOLDER",
                    help="demo and test input: no microphone; .wav files moved into FOLDER are heard as speech")
     args = p.parse_args()
+    if args.prompt is None:
+        args.prompt = default_prompt(args.language)
+    # The tmux pane closing (terminal closed) sends SIGHUP: leave through the finally blocks, so the
+    # echo cancellation helper stops and the mic is free.
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, lambda *_: sys.exit(0))
     try:
         run(args)
     except KeyboardInterrupt:
