@@ -25,6 +25,15 @@ real. The waits while Claude works are sped up.
 
 Rubber-duck debugging, except the duck talks back.
 
+### Under the hood
+
+Technically, Quack is speech-to-text (STT) and text-to-speech (TTS) wrapped around Claude Code, plus the tooling
+that makes that loop work in a terminal. STT is Whisper (`mlx-whisper`, local), TTS is Kokoro (or macOS `say`).
+Around them: a voice activity detector (webrtcvad) that hears when you start and stop, macOS echo cancellation so
+the mic does not pick up the duck's own voice, a send gate that reads Claude Code's tmux pane and types only when
+the input box is idle (never into a permission prompt), Claude Code hooks for busy, idle and the spoken reply,
+and music ducking. No model of its own, no cloud speech service: Claude Code does the thinking.
+
 ```
 quack                  # in any project folder; arguments go to claude, e.g. quack --continue
 ```
