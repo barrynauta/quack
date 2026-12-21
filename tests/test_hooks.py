@@ -78,6 +78,16 @@ class Short(unittest.TestCase):
     def test_markdown_marks_are_removed(self):
         self.assertEqual(speak.short("**Bold** and _italic_ and # heading"), "Bold and italic and heading")
 
+    def test_skip_patterns_remove_text_before_speaking(self):
+        stamp = r"^\*\*\w{3} \d{1,2} \w{3} \d{4}, [\d:]+ \w+\.\*\*"
+        text = "**Mon 21 Dec 2026, 22:40:37 CET.**\n\nQuadrant is in three places."
+        self.assertEqual(speak.short(speak.unspoken(text, [stamp])), "Quadrant is in three places.")
+        self.assertEqual(speak.unspoken("Keep **Mon 21 Dec 2026, 22:40:37 CET.** mid-line", [stamp]),
+                         "Keep **Mon 21 Dec 2026, 22:40:37 CET.** mid-line")  # ^ only at a line start
+
+    def test_bad_skip_pattern_is_ignored(self):
+        self.assertEqual(speak.unspoken("hello", ["(unclosed"]), "hello")
+
     def test_inline_code(self):
         self.assertIn("todo dot py line 27", speak.short("See `todo.py:27` now."))
         self.assertIn("git status", speak.short("Run `git status` first."))
