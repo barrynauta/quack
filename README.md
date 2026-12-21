@@ -151,6 +151,7 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[voice] gain` | `2.0` | louder or softer voice; peaks are kept from distorting |
 | `[voice] playback` | `"direct"` | `"aec"`: play through the echo canceller's output (quieter, thinner, like a call) |
 | `[voice] kokoro_idle_min` | `30` | the Kokoro speaker quits after this many idle minutes |
+| `[voice] skip` | `[]` | regular expressions, matched per line (`^` is a line start): text that matches stays on screen but is not spoken, see below |
 | `[listen] language` | `""` | `""` detects; `"en"` or `"nl"` forces a language |
 | `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon. With another language than English: none, see below |
 | `[listen] drop_phrases` | `[]` | lines Whisper makes up from noise in your language, never sent, e.g. `["see you next time"]` |
@@ -167,6 +168,18 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 `[listen]` changes count from the next `quack` start; `[voice]` changes from the next reply, except the Kokoro
 voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.toml`.
 `QUACK_VOICE` and `QUACK_SPEED` in the environment win over the file, and command-line options win over both.
+
+**Shown, not spoken.** If your replies always open with a line you need on screen but not in your ear, such as a
+date and time stamp from your CLAUDE.md, list a pattern for it under `skip`. Single quotes keep the backslashes as
+they are:
+
+```toml
+[voice]
+# "**Mon 21 Dec 2026, 22:46:57 CET.**" at the start of a line
+skip = ['^\*\*\w{3} \d{1,2} \w{3} \d{4}, [\d:]+ \w+\.\*\*']
+```
+
+A pattern that is not a valid regular expression is reported and ignored; the rest of the reply is still spoken.
 
 ## Other languages
 
