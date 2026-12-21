@@ -12,6 +12,8 @@ say_voice = "Ava (Premium)"   # macOS say voice, used when Kokoro is not install
 gain = 2.0                    # louder or softer voice (peaks are kept from distorting)
 playback = "direct"           # "aec": through the echo canceller's output (quieter, thinner)
 kokoro_idle_min = 30          # the Kokoro speaker quits after this many minutes without work
+skip = []                     # regular expressions for text shown but not spoken, matched per line, e.g.
+                              # ['^\*\*\w{3} \d{1,2} \w{3} \d{4}, [\d:]+ \w+\.\*\*'] for a bold date stamp
 
 [listen]
 language = ""                 # "" detects the language; "en" or "nl" forces one

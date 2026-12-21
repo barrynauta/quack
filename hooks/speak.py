@@ -23,6 +23,7 @@ SOCK = STATE / "kokoro.sock"
 SPEAKING = STATE / "speaking"
 ENGINE = config.get("voice", "engine", "kokoro")  # "say": always the macOS voice, for languages Kokoro lacks
 VOICE = config.get("voice", "say_voice", "Ava (Premium)")  # macOS say, used when Kokoro is missing
+SKIP = config.get("voice", "skip", [])  # regular expressions: text that matches is shown but never spoken
 
 
 def spoken_code(m: "re.Match[str]") -> str:
@@ -35,7 +36,19 @@ def spoken_code(m: "re.Match[str]") -> str:
     return " the code on screen "
 
 
+def unspoken(text: str, patterns: list) -> str:
+    """Remove each match of the configured skip patterns (multiline: ^ and $ match per line).
+    A pattern that is not a valid regular expression is reported and ignored."""
+    for pattern in patterns:
+        try:
+            text = re.sub(pattern, " ", text, flags=re.M)
+        except (re.error, TypeError) as e:
+            print(f"quack: voice.skip pattern {pattern!r} ignored: {e}", file=sys.stderr)
+    return text
+
+
 def short(text: str) -> str:
+    text = unspoken(text, SKIP)
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     lines = [l for l in text.splitlines() if not l.lstrip().startswith("|")]
     text = "\n".join(lines)
