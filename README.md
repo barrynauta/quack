@@ -170,8 +170,15 @@ voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.
 `QUACK_VOICE` and `QUACK_SPEED` in the environment win over the file, and command-line options win over both.
 
 **Shown, not spoken.** If your replies always open with a line you need on screen but not in your ear, such as a
-date and time stamp from your CLAUDE.md, list a pattern for it under `skip`. Single quotes keep the backslashes as
-they are:
+date and time stamp, list a pattern for it under `skip`. For example, this line in your CLAUDE.md:
+
+```markdown
+Start every answer with the current date and time in bold, taken from the machine in the same turn
+(`date "+%a %d %b %Y %H:%M:%S %Z"`), e.g. **Mon 21 Dec 2026, 22:46:57 CET.**
+```
+
+gives every reply a stamp that is useful on screen and noise when spoken. This pattern keeps it quiet (single
+quotes keep the backslashes as they are):
 
 ```toml
 [voice]
