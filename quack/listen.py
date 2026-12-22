@@ -7,6 +7,9 @@ spoken stops it (barge-in).
 
 Say "pause listening" to stop sending, "resume listening" to start again.
 
+The strip (quack/strip.py) shows the text on screen for a moment before it is sent; say "cancel" or click it
+to drop the text.
+
 Text is sent only while Claude waits for you: hooks/state.py marks the session busy or idle, and the
 screen must show Claude Code's input box, not a permission prompt (Enter there would choose "1. Yes").
 What you say meanwhile waits in a queue and goes out together when Claude is ready.
@@ -30,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import webrtcvad
 
-from quack import config, music as music_app
+from quack import config, music as music_app, strip as strip_app
 
 SR = 16000
 FRAME_MS = 30
@@ -59,6 +62,8 @@ SHORT_BARGE_OK = BARGE_COMMANDS | SHORT_ANSWERS
 # prompt), "/" as a slash command, "#" as memory and "@" as a file mention. Speech never needs these.
 MODE_CHARS = "!/#@"
 SEND_WORDS = {"send", "send it", "submit"}  # press Enter on text that waited and was typed without Enter
+CANCEL_WORDS = {"cancel", "cancel that", "cancel it", "never mind", "nevermind", "scratch that"}  # drop unsent text
+STRIP_HOLD_S = config.get("listen", "strip_hold_s", 1.5)  # the strip shows your text this long before it is sent
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
 MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content. This English word list pulls other languages
@@ -306,8 +311,13 @@ class Sender:
     Claude may be asking something new, and an earlier "yes" must not become the answer to that. Press
     Enter, or say "send", once you have heard the question."""
 
-    def __init__(self, target: str | None, dry: bool, state: Path | None) -> None:
+    def __init__(self, target: str | None, dry: bool, state: Path | None, strip=None,
+                 hold_s: float = STRIP_HOLD_S) -> None:
         self.target, self.dry = target, dry
+        self.strip, self.hold_s = strip or strip_app.NoStrip(), hold_s
+        self.pending: list[str] = []  # on the strip, not sent yet
+        self.pending_id = 0
+        self.send_at = 0.0  # when pending goes; 0: the countdown has not started
         self.gate = Gate(target, state) if target and not dry else None
         self.waiting: list[str] = []
         self.checked = 0.0
@@ -315,12 +325,65 @@ class Sender:
         self.paused = False
         self.typed_without_enter = False
 
+    def submit(self, text: str) -> None:
+        """New text from you: show it on the strip for hold_s, then send it (tick). Without a strip it goes
+        at once. Text said while Claude is not ready skips the countdown and is held right away: if Claude
+        finished during the countdown, an earlier "yes" would go out with Enter as the answer to something new."""
+        text = plain(text)
+        if not text:
+            return
+        if self.paused or self.waiting or self.hold_s <= 0 or not self.strip.ready:
+            self.release()
+            self.send(text)
+            return
+        self.pending.append(text)
+        self.pending_id += 1
+        self.send_at = 0.0
+        if self.gate and not self.gate.ready():
+            self.waiting, self.pending = self.pending, []
+            self._hold()
+
+    def release(self) -> bool:
+        """Send what the strip shows now. False when it shows nothing."""
+        if not self.pending:
+            return False
+        text, self.pending, self.send_at = " ".join(self.pending), [], 0.0
+        self.send(text)
+        return True
+
+    def cancel(self) -> bool:
+        """'Cancel', or a click on the strip: drop what is not sent yet. False when there is nothing to drop."""
+        dropped = self.waiting + self.pending
+        if dropped:
+            self.waiting, self.pending, self.held, self.send_at = [], [], False, 0.0
+            log(f"cancelled: {' '.join(dropped)}")
+            self.strip.show("cancelled", " ".join(dropped))
+            return True
+        if self.typed_without_enter:
+            log("(already in the input box, not sent: delete it there)")
+            self.strip.show("typed")
+            return True
+        return False
+
+    def turn_started(self) -> None:
+        self.send_at = 0.0
+        if self.pending:
+            self.strip.show("pending", " ".join(self.pending), self.pending_id)
+        else:
+            self.strip.show("listening")
+
+    def _hold(self) -> None:
+        self.held = True
+        log("held: waiting for Claude" + (f" ({len(self.waiting)} waiting)" if len(self.waiting) > 1 else ""))
+        self.strip.show("held", " ".join(self.waiting))
+
     def send(self, text: str) -> None:
         text = plain(text)
         if not text:
             return
         if self.dry or not self.target:
             log(f"(not sent) {text}")
+            self.strip.show("sent", text)
             return
         if self.paused:
             log(f"(paused, not sent) {text}")
@@ -330,15 +393,15 @@ class Sender:
         self.typed_without_enter = False
         self.waiting.append(text)
         if not self.flush():
-            self.held = True
-            log("held: waiting for Claude" + (f" ({len(self.waiting)} waiting)" if len(self.waiting) > 1 else ""))
+            self._hold()
 
     def pause(self) -> None:
         """'Pause listening' also drops what waited: nothing reaches Claude until 'resume listening'."""
         self.paused = True
-        if self.waiting:
-            log(f"(dropped what waited: {' '.join(self.waiting)})")
-        self.waiting, self.held = [], False
+        dropped = self.waiting + self.pending
+        if dropped:
+            log(f"(dropped what waited: {' '.join(dropped)})")
+        self.waiting, self.pending, self.held, self.send_at = [], [], False, 0.0
 
     def resume(self) -> None:
         self.paused = False
@@ -353,10 +416,22 @@ class Sender:
             return True
         subprocess.run(["tmux", "send-keys", "-t", self.target, "Enter"], check=False)
         log("sent")
+        self.strip.show("sent")
         return True
 
-    def tick(self) -> None:
-        """Called for every mic frame: type what waits once Claude is ready (checked every 0.3 s)."""
+    def tick(self, in_turn: bool = False, onset: bool = False) -> None:
+        """Called for every mic frame: send what the strip has shown long enough, and type what waits once
+        Claude is ready (checked every 0.3 s). in_turn: you are talking, so the countdown starts again after
+        it. onset: you may just have started, so do not send in this very moment."""
+        if self.pending and self.strip.clicked(self.pending_id):
+            self.cancel()
+        elif self.pending and not in_turn:
+            now = time.monotonic()
+            if not self.send_at:
+                self.send_at = now + self.hold_s
+                self.strip.show("pending", " ".join(self.pending), self.pending_id, self.hold_s)
+            elif now >= self.send_at and not onset:
+                self.release()
         if self.waiting and not self.paused and time.monotonic() - self.checked > 0.3:
             self.flush()
 
@@ -372,14 +447,17 @@ class Sender:
         if held:
             self.typed_without_enter = True
             log(f"typed what waited, not sent yet (press Enter or say 'send'): {text}")
+            self.strip.show("typed", text)
             return True
         time.sleep(0.05)
         if not self.gate.box_still_there():
             # Something replaced the input box between the first look and now (a permission prompt):
             # Enter there would choose "1. Yes". Leave the text for you to look at.
             log(f"(typed but not sent: the screen changed, press Enter yourself) {text}")
+            self.strip.show("typed", text)
             return True
         subprocess.run(["tmux", "send-keys", "-t", self.target, "Enter"], check=False)
+        self.strip.show("sent", text)
         return True
 
 
@@ -523,8 +601,8 @@ def frames_from_inject(folder: str, q: "queue.Queue[np.ndarray]") -> None:
 
 
 def decide(text: str, *, during_reply: bool, was_barge: bool, prompt: str | None) -> tuple[str, str]:
-    """What to do with one transcript: ("drop", why), ("pause", ""), ("resume", ""), ("send_word", "")
-    or ("send", ""). An empty why drops without a log line (silence, Whisper's noise words)."""
+    """What to do with one transcript: ("drop", why), ("pause", ""), ("resume", ""), ("send_word", ""),
+    ("cancel", "") or ("send", ""). An empty why drops without a log line (silence, Whisper's noise words)."""
     n = norm(text)
     if n in HALLUCINATIONS or not n:
         return "drop", ""
@@ -540,6 +618,8 @@ def decide(text: str, *, during_reply: bool, was_barge: bool, prompt: str | None
         return "resume", ""
     if n in SEND_WORDS:
         return "send_word", ""
+    if n in CANCEL_WORDS:
+        return "cancel", ""
     return "send", ""
 
 
@@ -569,7 +649,8 @@ def run(args) -> None:
             sys.exit(3)
     session = os.environ.get("QUACK_SESSION", "")
     state = SESSIONS / session if re.fullmatch(r"[A-Za-z0-9_.-]+", session) else None
-    sender = Sender(args.target, args.dry_run, state)
+    strip = strip_app.start(args.strip and not args.file)
+    sender = Sender(args.target, args.dry_run, state, strip)
     whisper = Transcriber(args.model, args.language, args.prompt)
     q: "queue.Queue[np.ndarray | None]" = queue.Queue()
 
@@ -622,7 +703,7 @@ def run(args) -> None:
             speech = vad.is_speech(f.tobytes(), SR)
             talking_back = speaker.speaking()
             music.tick(talking_back, bool(turn))
-            sender.tick()
+            sender.tick(bool(turn), run_speech > 0)
 
             if not turn:
                 pre.append(f)
@@ -653,6 +734,8 @@ def run(args) -> None:
                     turn, silent = list(pre), 0
                     during_reply = talking_back or speaker.in_tail()  # only then can the mic hear our own voice
                     music.down()
+                    if not paused:
+                        sender.turn_started()
                 continue
 
             turn.append(f)
@@ -666,7 +749,11 @@ def run(args) -> None:
             was_barge, barged = barged, False
             pre.clear()
             if len(audio) / SR - END_FRAMES * FRAME_MS / 1000 < MIN_SPEECH_S:
+                if not sender.pending:
+                    strip.show("hide")
                 continue
+            if not (paused or sender.pending):
+                strip.show("transcribing")
             text = whisper.text(audio)
             if not args.file:  # drop what queued up while Whisper ran, except the newest 300 ms
                 while q.qsize() > PREROLL:
@@ -675,25 +762,32 @@ def run(args) -> None:
             if action == "drop":
                 if why:
                     log(f"({why}) {text}")
+                if not sender.pending:
+                    strip.show("hide")
                 continue
             if action == "pause":
                 paused = True
                 sender.pause()
+                strip.show("hide")
                 log("paused; say 'resume listening'")
                 continue
             if action == "resume":
                 paused = False
                 sender.resume()
+                strip.show("hide")
                 log("listening again")
                 continue
             if paused:
                 continue
-            if action == "send_word" and sender.press_enter():
+            if action == "send_word" and (sender.release() or sender.press_enter()):
+                continue
+            if action == "cancel" and sender.cancel():
                 continue
             log(f"you: {text}")
-            sender.send(text)
+            sender.submit(text)
 
     finally:
+        strip.stop()
         if stream:
             stream.stop()
         if lock:
@@ -713,6 +807,8 @@ def main() -> None:
                    help="do not listen while a reply is spoken (use with speakers if echo is a problem)")
     p.add_argument("--no-aec", dest="aec", action="store_false", default=config.get("listen", "echo_cancellation", True),
                    help="plain mic, without the echo-cancelling helper build/quack-audio")
+    p.add_argument("--no-strip", dest="strip", action="store_false", default=config.get("listen", "strip", True),
+                   help="no on-screen strip, and send at once")
     p.add_argument("--dry-run", action="store_true", help="print what would be sent")
     p.add_argument("--file", help="test with an audio file instead of the microphone")
     p.add_argument("--inject", metavar="FOLDER",

@@ -43,6 +43,8 @@ This opens tmux with Claude Code on top and a small voice pane below it:
 - **You talk.** The mic stays open. A voice detector (webrtcvad) hears when you start and stop, Whisper
   (`mlx-whisper`, `whisper-large-v3-turbo`, local on Apple silicon) turns it into text, and the text is typed
   into Claude Code with Enter. Talking and typing mix freely.
+- **See it before it goes.** A strip at the top of the screen shows what Whisper heard for 1.5 seconds, then it
+  is sent. Wrong? Say **"cancel"** or click the strip. See [The strip](#the-strip).
 - **Only when Claude waits for you.** Text goes in only when Claude is idle and its input box is on screen.
   While Claude works, or shows a permission prompt, what you say waits (the voice pane shows
   "held: waiting for Claude"). When Claude is ready it is typed into the box **without Enter**: Claude may
@@ -66,10 +68,26 @@ This opens tmux with Claude Code on top and a small voice pane below it:
 .venv/bin/python -m unittest discover -s tests -t tests
 ```
 
-About 60 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
+About 80 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
 Claude Code's screen (input box, permission prompts, the busy spinner), the send gate (held text, Enter only
-after a second look, no leading `!` or `/`), the hooks and the config reader. They need no mic, model or
+after a second look, no leading `!` or `/`), the strip's countdown and cancel, the hooks and the config reader. They need no mic, model or
 tmux and use a throwaway HOME. GitHub Actions runs them on every pull request.
+
+## The strip
+
+`strip/main.swift` (built to `build/quack-strip`) is a small bar at the top of the screen with the mouse pointer.
+It floats above your windows and never takes the keyboard. It shows that Quack is listening or transcribing, then
+your text with a countdown (`strip_hold_s`, 1.5 seconds):
+
+- **Do nothing:** the text is sent when the countdown ends.
+- **Say "cancel"** (or "never mind", "scratch that"), or **click the strip:** the text is dropped.
+- **Say "send":** it goes right away.
+- **Keep talking:** the countdown waits, and your new words are added to the text.
+
+What you say while Claude is busy skips the countdown: it is held as before, and "cancel" drops that too. Once held
+text is typed into the input box, delete it there. `strip_hold_s = 0` shows the text without a delay; `strip = false` switches the
+strip off. If the strip cannot start, Quack sends at once, as if it were off. The strip shows your words to anyone
+who can see your screen, also when you share it.
 
 ## Echo cancellation
 
@@ -164,6 +182,8 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[listen] barge_in` | `true` | `false`: don't listen while a reply is spoken |
 | `[listen] duck_music` | `true` | turn Apple Music or Spotify down while you talk too, not only while Claude talks |
 | `[listen] music_back_after_s` | `2.0` | music comes back this long after you stop talking |
+| `[listen] strip` | `true` | show what Quack heard at the top of the screen; `false`: no strip, send at once |
+| `[listen] strip_hold_s` | `1.5` | the strip shows your text this long before it is sent; `0`: no delay |
 
 `[listen]` changes count from the next `quack` start; `[voice]` changes from the next reply, except the Kokoro
 voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.toml`.
@@ -256,6 +276,7 @@ uv run --project quack quack-listen --target %3      # tmux pane id of Claude Co
   --language en       force a language (default: detect; Dutch works too)
   --no-aec            plain mic, without the echo-cancelling helper
   --no-barge-in       don't listen while a reply is spoken
+  --no-strip          no on-screen strip, send at once
   --dry-run           print instead of sending
   --file test.wav     test with an audio file instead of the mic
   --inject FOLDER     demos and tests: no mic; .wav files moved into FOLDER are heard as speech
