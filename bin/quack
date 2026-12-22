@@ -24,6 +24,13 @@ if [ "$DIR/audio/main.swift" -nt "$HELPER" ] && command -v swiftc >/dev/null; th
   echo "building the echo cancellation helper (about 30 s)..."
   swiftc -O -o "$HELPER" "$DIR/audio/main.swift" 2>/dev/null || echo "build failed: plain mic, no echo cancellation" >&2
 fi
+# The on-screen strip (Swift), the same way. Without it quack works as usual and sends at once.
+STRIP="$DIR/build/quack-strip"
+if [ "$DIR/strip/main.swift" -nt "$STRIP" ] && command -v swiftc >/dev/null; then
+  mkdir -p "$DIR/build"
+  echo "building the on-screen strip..."
+  swiftc -O -o "$STRIP" "$DIR/strip/main.swift" 2>/dev/null || echo "build failed: no on-screen strip" >&2
+fi
 # Load the Kokoro speaker now (about 5 s), so the first reply does not wait for it.
 SOCK="$HOME/.cache/quack/kokoro.sock"
 if [ -x "$HOME/.venvs/kokoro/bin/python" ] && ! [ -S "$SOCK" ]; then

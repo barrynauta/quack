@@ -94,6 +94,12 @@ if [ "$DIR/audio/main.swift" -nt "$DIR/build/quack-audio" ]; then
   swiftc -O -o "$DIR/build/quack-audio" "$DIR/audio/main.swift" 2>/dev/null || fail "could not build the echo cancellation helper (swiftc)"
 fi
 ok "echo cancellation helper"
+if [ "$DIR/strip/main.swift" -nt "$DIR/build/quack-strip" ] &&
+   ! swiftc -O -o "$DIR/build/quack-strip" "$DIR/strip/main.swift" 2>/dev/null; then
+  echo "  ! could not build the on-screen strip; quack works without it"
+else
+  ok "on-screen strip"
+fi
 mkdir -p "$BIN"
 ln -sf "$DIR/bin/quack" "$BIN/quack"
 ln -sf "$DIR/bin/quack-voice" "$BIN/quack-voice"

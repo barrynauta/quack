@@ -30,3 +30,5 @@ echo_cancellation = true      # false: plain mic, no quack-audio helper
 barge_in = true               # false: don't listen while a reply is spoken
 duck_music = true             # turn Apple Music or Spotify down while you talk too (to music_volume)
 music_back_after_s = 2.0      # music comes back this long after you stop talking
+strip = true                  # show what Quack heard at the top of the screen; false: no strip, send at once
+strip_hold_s = 1.5            # the strip shows your text this long before it is sent (0: send at once)
