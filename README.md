@@ -1,5 +1,7 @@
 # Quack
 
+[![License](https://img.shields.io/github/license/barrynauta/quack)](LICENSE) ![Platform](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Apple%20silicon-lightgrey?logo=apple) ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white) [![Release](https://img.shields.io/github/v/release/barrynauta/quack)](https://github.com/barrynauta/quack/releases) [![Claude Code](https://img.shields.io/badge/Claude_Code-D97757?logo=claude&logoColor=white)](https://claude.com/claude-code)
+
 <img src="docs/logo.png" width="220" alt="Quack: a rubber duck talking">
 
 **macOS only, on Apple silicon (M1 or later).** Quack uses Apple's own speech and audio parts (MLX Whisper,
