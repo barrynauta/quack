@@ -59,7 +59,10 @@ trap cleanup EXIT HUP INT TERM
 # The panes run bin/quack-pane with real arguments, not a shell string, so any argument reaches claude unchanged.
 "${T[@]}" new-session -d -s "$NAME" -c "$PWD" "${ENV[@]}" "$DIR/bin/quack-pane" claude "$@"
 CPANE=$("${T[@]}" display-message -p -t "$NAME" '#{pane_id}')
-"${T[@]}" split-window -v -l 7 -t "$NAME" -c "$PWD" "${ENV[@]}" -e "QUACK_TARGET=$CPANE" "$DIR/bin/quack-pane" listen
+VPANE=$("${T[@]}" split-window -v -l 33% -P -F '#{pane_id}' -t "$NAME" -c "$PWD" "${ENV[@]}" -e "QUACK_TARGET=$CPANE" "$DIR/bin/quack-pane" listen)
+# Two thirds Claude, one third voice. tmux shares a change in height equally between the panes, also when this
+# terminal attaches to the new 24-line window, so set the voice pane again after every resize.
+"${T[@]}" set-hook -w -t "$NAME" window-resized "resize-pane -t $VPANE -y 33%"
 "${T[@]}" select-pane -t "$CPANE"
 
 # Inside another tmux: attach nested (TMUX unset), since switch-client cannot cross servers.

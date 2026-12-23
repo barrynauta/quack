@@ -38,7 +38,7 @@ and music ducking. No model of its own, no cloud speech service: Claude Code doe
 quack                  # in any project folder; arguments go to claude, e.g. quack --continue
 ```
 
-This opens tmux with Claude Code on top and a small voice pane below it:
+This opens tmux with Claude Code on top (two thirds of the window) and a voice pane below it (one third):
 
 - **You talk.** The mic stays open. A voice detector (webrtcvad) hears when you start and stop, Whisper
   (`mlx-whisper`, `whisper-large-v3-turbo`, local on Apple silicon) turns it into text, and the text is typed
