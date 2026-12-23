@@ -45,6 +45,20 @@ class State(unittest.TestCase):
             self.assertFalse((home / ".cache").exists(), (session, state))
 
 
+class Edges(unittest.TestCase):
+    def test_a_source_line_in_the_middle_cuts_nothing(self):
+        out = speak.short("Fixed it.\nSource: the work log.\nAnd then the important part.")
+        self.assertIn("the important part", out)
+
+    def test_a_closing_sources_list_is_cut(self):
+        out = speak.short("Done.\n\nSources:\n- [log](https://x.org/a)\n- https://x.org/b\n")
+        self.assertEqual(out, "Done.")
+
+    def test_an_unclosed_code_block_is_not_read(self):
+        out = speak.short("Done.\n```python\nprint(1)\n")
+        self.assertEqual(out, "Done.")
+
+
 class SpeakNoOp(unittest.TestCase):
     def test_voice_off_or_outside_quack_speaks_nothing(self):
         msg = '{"last_assistant_message": "hello"}'

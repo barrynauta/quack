@@ -66,3 +66,18 @@ class DefaultPrompt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MusicComesBack(unittest.TestCase):
+    """A short "yes" can end before lower() has written its file; the music must still come back."""
+
+    def test_a_short_turn_still_brings_the_music_back(self):
+        m = listen.Music()
+        with mock.patch.object(listen, "DUCK_MUSIC", True), \
+             mock.patch.object(listen.music_app, "SAVED") as saved, \
+             mock.patch.object(listen.Music, "_run", staticmethod(lambda fn: None)):
+            saved.exists.return_value = False  # lower() has not written it yet
+            m.down()
+            m.turn_done()
+        self.assertGreater(m.restore_at, 0)
+        self.assertFalse(m.lowered)

@@ -178,6 +178,7 @@ class Music:
 
     def __init__(self) -> None:
         self.restore_at = 0.0
+        self.lowered = False  # this turn asked for the music to go down
 
     @staticmethod
     def _run(fn) -> None:
@@ -187,11 +188,15 @@ class Music:
     def down(self) -> None:
         self.restore_at = 0.0
         if DUCK_MUSIC and not music_app.SAVED.exists():
+            self.lowered = True
             self._run(lambda: music_app.lower(MUSIC_VOLUME))
 
     def turn_done(self) -> None:
-        if music_app.SAVED.exists():
+        # lower() runs in a thread and can still be busy after a short "yes": then SAVED is not there yet,
+        # so the turn's own request counts too, or the music would stay down
+        if self.lowered or music_app.SAVED.exists():
             self.restore_at = time.monotonic() + MUSIC_BACK_S
+        self.lowered = False
 
     def tick(self, speaking: bool, in_turn: bool) -> None:
         if not self.restore_at or time.monotonic() < self.restore_at:
