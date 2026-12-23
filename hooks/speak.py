@@ -47,12 +47,26 @@ def unspoken(text: str, patterns: list) -> str:
     return text
 
 
+def without_sources(text: str) -> str:
+    """Cut a closing "Sources:" part: the line itself and only list items or links after it. A "Source:" line
+    in the middle of a reply, with more text after it, is not a closing part: nothing is cut."""
+    m = re.search(r"\n\s*Sources?:", text)
+    if not m:
+        return text
+    after = text[m.end():].splitlines()[1:]
+    ref = re.compile(r"\s*([-*+]|\d+[.)]|\[)|.*https?://")
+    if all(not l.strip() or ref.match(l) for l in after):
+        return text[:m.start()]
+    return text
+
+
 def short(text: str) -> str:
     text = unspoken(text, SKIP)
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"```.*", " ", text, flags=re.S)  # a code block that is never closed runs to the end
     lines = [l for l in text.splitlines() if not l.lstrip().startswith("|")]
     text = "\n".join(lines)
-    text = re.split(r"\n\s*Sources?:", text)[0]
+    text = without_sources(text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", spoken_code, text)
