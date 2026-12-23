@@ -1,5 +1,6 @@
 """quack/config.py: the small TOML reader, defaults, types and environment overrides."""
 import os
+import subprocess
 import unittest
 from unittest import mock
 
@@ -47,6 +48,19 @@ class Get(unittest.TestCase):
             with mock.patch.dict(os.environ, {"QUACK_SPEED": "1.4", "QUACK_ON": "yes"}):
                 self.assertEqual(config.get("voice", "speed", 1.0, env="QUACK_SPEED"), 1.4)
                 self.assertTrue(config.get("voice", "on", False, env="QUACK_ON"))
+
+    def test_pane_percent(self):
+        for value, expected in [(None, 33), (20, 20), (5, 10), (95, 80), ("half", 33)]:
+            data = {} if value is None else {"listen": {"pane_percent": value}}
+            with mock.patch.object(config, "_DATA", data), mock.patch("sys.stderr"):
+                self.assertEqual(config.pane_percent(), expected)
+
+    def test_bin_quack_reads_pane_percent_with_the_system_python(self):
+        path = _env.HOME / "pane.toml"
+        path.write_text("[listen]\npane_percent = 25  # smaller\n")
+        out = subprocess.run(["/usr/bin/python3", str(_env.ROOT / "quack" / "config.py")], text=True,
+                             capture_output=True, env={**os.environ, "QUACK_CONFIG": str(path)})
+        self.assertEqual(out.stdout, "25\n", out.stderr)
 
     def test_broken_file_falls_back_to_defaults(self):
         path = _env.HOME / "broken.toml"

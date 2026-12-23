@@ -38,7 +38,8 @@ and music ducking. No model of its own, no cloud speech service: Claude Code doe
 quack                  # in any project folder; arguments go to claude, e.g. quack --continue
 ```
 
-This opens tmux with Claude Code on top (two thirds of the window) and a voice pane below it (one third):
+This opens tmux with Claude Code on top (two thirds of the window) and a voice pane below it (one third; `pane_percent` changes
+that, see [Configure](#configure)):
 
 - **You talk.** The mic stays open. A voice detector (webrtcvad) hears when you start and stop, Whisper
   (`mlx-whisper`, `whisper-large-v3-turbo`, local on Apple silicon) turns it into text, and the text is typed
@@ -184,6 +185,7 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[listen] music_back_after_s` | `2.0` | music comes back this long after you stop talking |
 | `[listen] strip` | `true` | show what Quack heard at the top of the screen; `false`: no strip, send at once |
 | `[listen] strip_hold_s` | `1.5` | the strip shows your text this long before it is sent; `0`: no delay |
+| `[listen] pane_percent` | `33` | height of the voice pane, as a percentage of the window (10 to 80); Claude gets the rest |
 
 `[listen]` changes count from the next `quack` start; `[voice]` changes from the next reply, except the Kokoro
 voice and speed: run `quack-voice reload`. Another file: `QUACK_CONFIG=/path/to.toml`.
