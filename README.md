@@ -206,6 +206,17 @@ quotes keep the backslashes as they are):
 skip = ['^\*\*\w{3} \d{1,2} \w{3} \d{4}, [\d:]+ \w+\.\*\*']
 ```
 
+`skip` takes any number of patterns, in one list on one line. A second example: a SessionStart hook that makes Claude
+open with a status line, such as `🟢 qmd healthy: 3 collections, MCP up`. This list keeps both quiet:
+
+```toml
+[voice]
+# the date stamp, and the whole line when the status is healthy
+skip = ['^\*\*\w{3} \d{1,2} \w{3} \d{4}, [\d:]+ \w+\.\*\*', '^\S* ?qmd healthy.*$']
+```
+
+The second pattern matches only the healthy line, so a status line that reports a problem is still spoken.
+
 A pattern that is not a valid regular expression is reported and ignored; the rest of the reply is still spoken.
 
 ## Other languages

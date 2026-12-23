@@ -85,6 +85,13 @@ class Short(unittest.TestCase):
         self.assertEqual(speak.unspoken("Keep **Mon 21 Dec 2026, 22:40:37 CET.** mid-line", [stamp]),
                          "Keep **Mon 21 Dec 2026, 22:40:37 CET.** mid-line")  # ^ only at a line start
 
+    def test_skip_takes_several_patterns(self):
+        patterns = [r"^\*\*\w{3} \d{1,2} \w{3} \d{4}, [\d:]+ \w+\.\*\*", r"^\S* ?qmd healthy.*$"]
+        stamp = "\n\n**Mon 21 Dec 2026, 22:40:37 CET.** Done."
+        healthy = "🟢 qmd healthy — 3 collection(s), 100 docs, 200 vectors, MCP up."
+        self.assertEqual(speak.short(speak.unspoken(healthy + stamp, patterns)), "Done.")
+        self.assertIn("not running", speak.unspoken("🟡 qmd index OK but MCP daemon not running" + stamp, patterns))
+
     def test_bad_skip_pattern_is_ignored(self):
         self.assertEqual(speak.unspoken("hello", ["(unclosed"]), "hello")
 
