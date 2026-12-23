@@ -102,6 +102,7 @@ DROP_PHRASES = [p.lower() for p in config.get("listen", "drop_phrases", []) if i
 SHORT_WORDS = 3  # a segment this short is kept only when Whisper is fairly sure of it
 SHORT_MIN_LOGPROB = -0.7
 SHORT_MAX_NO_SPEECH = 0.3
+ECHO_EXTRA_WORDS = 3  # words after a repeated piece of the word list that may still be noise
 HALLUCINATIONS = {
     "", "you", "thank you", "thank you.", "thanks for watching", "thanks for watching!",
     "thank you for watching", "bye", ".", "...", "okay.", "so", "uh", "um",
@@ -482,6 +483,9 @@ class Transcriber:
             if made_up(text, s.get("avg_logprob", 0), s.get("no_speech_prob", 0), s.get("compression_ratio", 0)):
                 log(f"(dropped, made up by Whisper) {text}")
                 continue
+            if echoes_prompt(text, self.prompt):
+                log(f"(dropped, Whisper repeated its word list) {text}")
+                continue
             kept.append(text)
         return " ".join(kept).strip()
 
@@ -496,6 +500,23 @@ def made_up(text: str, logprob: float, no_speech: float, compression: float) -> 
         return True
     low = text.lower()
     return any(p in low for p in DROP_PHRASES)
+
+
+def echoes_prompt(text: str, prompt: str | None) -> bool:
+    """On noise Whisper may repeat a piece of the word list it was given ("EIRA, GitHub, and the ..."): two or
+    more terms next to each other in the list, in its order and with its commas, and at most three other words
+    after them. Speech has no commas inside "GitHub pull request", so that is kept."""
+    terms = [norm(x).split() for x in (prompt or "").split(",") if norm(x)]
+    parts = [norm(x).split() for x in text.split(",") if norm(x)]
+    best = 0
+    for i, term in enumerate(terms):
+        if not parts or term[-len(parts[0]):] != parts[0]:  # it may start halfway a term
+            continue
+        n = 1
+        while i + n < len(terms) and n < len(parts) and parts[n] == terms[i + n]:
+            n += 1
+        best = max(best, n)
+    return best >= 2 and sum(len(p) for p in parts[best:]) <= ECHO_EXTRA_WORDS
 
 
 class MicBusy(Exception):

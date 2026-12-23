@@ -42,6 +42,17 @@ class Text(unittest.TestCase):
         self.assertEqual(kw["initial_prompt"], "Claude Code")
         self.assertFalse(kw["condition_on_previous_text"])
 
+    def test_drops_its_own_word_list(self):
+        words = "Claude Code, to-do board, qmd, knowledge base, Simpl, EIRA, GitHub, pull request."
+        noise = ["EIRA, GitHub, and the !", "EIRA, GitHub, and the riet.", "base, Simpl, EIRA, GitHub, pull request.", words]
+        speech = ["Merge the pull request on GitHub.", "GitHub pull request 32 has conflicts.", "EIRA.",
+                  "Is EIRA on GitHub?", "Simpl, and then GitHub.", "GitHub, EIRA.",
+                  "Simpl, EIRA, those are the two projects I want to talk about."]
+        t = transcriber([seg(x) for x in noise + speech], prompt=words)
+        with mock.patch.object(listen, "log"):
+            self.assertEqual(t.text(np.zeros(16000, dtype=np.float32)), " ".join(speech))
+        self.assertFalse(listen.echoes_prompt("EIRA, GitHub", ""))
+
     def test_nothing_heard(self):
         self.assertEqual(transcriber([]).text(np.zeros(160, dtype=np.float32)), "")
 

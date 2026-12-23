@@ -172,7 +172,7 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[voice] kokoro_idle_min` | `30` | the Kokoro speaker quits after this many idle minutes |
 | `[voice] skip` | `[]` | regular expressions, matched per line (`^` is a line start): text that matches stays on screen but is not spoken, see below |
 | `[listen] language` | `""` | `""` detects; `"en"` or `"nl"` forces a language |
-| `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon. With another language than English: none, see below |
+| `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon, with commas between them. On noise Whisper may repeat a piece of this list; Quack drops that. With another language than English: none, see below |
 | `[listen] drop_phrases` | `[]` | lines Whisper makes up from noise in your language, never sent, e.g. `["see you next time"]` |
 | `[listen] model` | `whisper-large-v3-turbo` | any mlx-whisper model |
 | `[listen] end_silence_s` | `0.8` | this much silence ends your turn |
