@@ -89,3 +89,12 @@ def get(section: str, key: str, default, env: str | None = None):
 def has(section: str, key: str) -> bool:
     """True when the config file sets this key (to tell "not set" from "set to the default")."""
     return key in _DATA.get(section, {})
+
+
+def pane_percent() -> int:
+    """[listen] pane_percent: the voice pane's share of the window height, kept at 10 to 80 so both panes stay usable."""
+    return min(80, max(10, get("listen", "pane_percent", 33)))
+
+
+if __name__ == "__main__":  # bin/quack asks for it from bash
+    print(pane_percent())
