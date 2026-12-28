@@ -71,10 +71,11 @@ that, see [Configure](#configure)):
 .venv/bin/python -m unittest discover -s tests -t tests
 ```
 
-About 80 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
+About 90 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
 Claude Code's screen (input box, permission prompts, the busy spinner), the send gate (held text, Enter only
 after a second look, no leading `!` or `/`), the strip's countdown and cancel, the hooks and the config reader. They need no mic, model or
-tmux and use a throwaway HOME. GitHub Actions runs them on every pull request.
+tmux and use a throwaway HOME. GitHub Actions runs them on every pull request, on
+Linux; a change to a Swift helper is also checked on a Mac.
 
 ## The strip
 

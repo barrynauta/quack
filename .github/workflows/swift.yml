@@ -1,0 +1,21 @@
+name: swift
+
+# Needs a Mac, so it runs only when a Swift helper changes.
+on:
+  push:
+    branches: [main]
+    paths: ["audio/**", "strip/**", ".github/workflows/swift.yml"]
+  pull_request:
+    paths: ["audio/**", "strip/**", ".github/workflows/swift.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  helpers:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -typecheck audio/main.swift
+      - run: swiftc -typecheck strip/main.swift
