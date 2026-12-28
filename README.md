@@ -20,7 +20,7 @@ A real session on a tiny to-do app: a question, an interruption halfway through 
 Only the user's voice is synthetic (Kokoro, fed in with `--inject`); Whisper, Claude Code and the interruption are
 real. The waits while Claude works are sped up.
 
-- **Hands-free:** the mic stays open, there is no key to hold. Typing still works alongside.
+- **Hands-free:** the mic stays open, there is no key to hold. Typing still works alongside. Push-to-talk is a setting.
 - **Local:** speech recognition (Whisper) and the voice (Kokoro) run on your Mac. Nothing you say is sent
   anywhere for speech; only the text of your request goes to Claude Code, as if you had typed it.
 - **Speakers or headphones:** both work; headphones make talking over a reply more reliable.
@@ -62,8 +62,31 @@ that, see [Configure](#configure)):
 - **"Pause listening"** stops sending and drops anything still waiting; **"resume listening"** starts again.
 - **Short answers during a reply.** "Yes", "go ahead" and the like, said while Claude is still speaking a
   reply that contains the same words, are taken for Claude's own voice. Say them after the reply.
+- **Rather hold a key?** With push-to-talk the mic is only heard while you hold one. See [Push-to-talk](#push-to-talk).
 - **Close the terminal to stop.** Quitting Claude, closing the terminal window or detaching ends the quack
   session, and the mic is free again.
+
+## Push-to-talk
+
+By default the mic stays open. In a busy room, or when you talk to others too, let Quack listen only while you hold
+a key:
+
+```toml
+[listen]
+mode = "push"
+push_key = "control+option+space"      # the default
+```
+
+- **Hold** the key, talk, let go. What you said goes to the strip and then to Claude, as usual. Silence does not end
+  your turn, so you can stop and think.
+- **During a reply,** pressing the key stops the voice at once.
+- What the mic hears while the key is up is thrown away: it is not transcribed, kept or sent. The mic itself stays on
+  (macOS shows its orange dot), because starting it at every press would lose your first word.
+- The key works in every app and takes no permission: macOS tells Quack about this one combination and nothing else
+  you type. It needs control, option or command, or it is one of F1 to F20. While Quack runs, no other app gets it.
+- If the key cannot be used, Quack says why and does not listen. It never falls back to an open mic.
+
+Try it once without changing your settings: `QUACK_OPTS="--mode push" quack`.
 
 ## Tests
 
@@ -71,9 +94,9 @@ that, see [Configure](#configure)):
 .venv/bin/python -m unittest discover -s tests -t tests
 ```
 
-About 90 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
+About 110 tests: the transcript filters (noise, echo, short barge-ins, pause and send words), reading
 Claude Code's screen (input box, permission prompts, the busy spinner), the send gate (held text, Enter only
-after a second look, no leading `!` or `/`), the strip's countdown and cancel, the hooks and the config reader. They need no mic, model or
+after a second look, no leading `!` or `/`), the strip's countdown and cancel, push-to-talk, the hooks and the config reader. They need no mic, model or
 tmux and use a throwaway HOME. GitHub Actions runs them on every pull request, on
 Linux; a change to a Swift helper is also checked on a Mac.
 
@@ -174,6 +197,8 @@ mkdir -p ~/.config/quack && cp config.example.toml ~/.config/quack/config.toml
 | `[voice] playback` | `"direct"` | `"aec"`: play through the echo canceller's output (quieter, thinner, like a call) |
 | `[voice] kokoro_idle_min` | `30` | the Kokoro speaker quits after this many idle minutes |
 | `[voice] skip` | `[]` | regular expressions, matched per line (`^` is a line start): text that matches stays on screen but is not spoken, see below |
+| `[listen] mode` | `"open"` | `"push"`: the mic is only heard while you hold `push_key`, see [Push-to-talk](#push-to-talk) |
+| `[listen] push_key` | `"control+option+space"` | the key for push-to-talk |
 | `[listen] language` | `""` | `""` detects; `"en"` or `"nl"` forces a language |
 | `[listen] prompt` | Claude Code words | words Whisper should expect: your project names, jargon, with commas between them. On noise Whisper may repeat a piece of this list; Quack drops that. With another language than English: none, see below |
 | `[listen] drop_phrases` | `[]` | lines Whisper makes up from noise in your language, never sent, e.g. `["see you next time"]` |
@@ -290,6 +315,7 @@ no permission prompt.
 ```
 uv run --project quack quack-listen --target %3      # tmux pane id of Claude Code
   --language en       force a language (default: detect; Dutch works too)
+  --mode push         push-to-talk (--push-key f13 for another key)
   --no-aec            plain mic, without the echo-cancelling helper
   --no-barge-in       don't listen while a reply is spoken
   --no-strip          no on-screen strip, send at once
@@ -326,7 +352,7 @@ Quack is for a spoken conversation with Claude Code:
 | | Quick write | `/voice` | Quack |
 |---|---|---|---|
 | Where | Almost any app | Claude Code | Claude Code (in tmux) |
-| Start talking | Hold a shortcut | Hold or tap a key | Just talk, the mic stays open |
+| Start talking | Hold a shortcut | Hold or tap a key | Just talk, the mic stays open (or hold a key, if you like) |
 | Sends the prompt | You do | You do | When you stop talking |
 | Reads the answer aloud | No | No | Yes |
 | Talk over an answer to stop it | No | No | Yes |

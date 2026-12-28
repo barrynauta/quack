@@ -7,6 +7,9 @@ spoken stops it (barge-in).
 
 Say "pause listening" to stop sending, "resume listening" to start again.
 
+With [listen] mode = "push" the mic is only heard while you hold a key (push_key), and no voice detector
+decides when you start and stop.
+
 The strip (quack/strip.py) shows the text on screen for a moment before it is sent; say "cancel" or click it
 to drop the text.
 
@@ -64,6 +67,9 @@ MODE_CHARS = "!/#@"
 SEND_WORDS = {"send", "send it", "submit"}  # press Enter on text that waited and was typed without Enter
 CANCEL_WORDS = {"cancel", "cancel that", "cancel it", "never mind", "nevermind", "scratch that"}  # drop unsent text
 STRIP_HOLD_S = config.get("listen", "strip_hold_s", 1.5)  # the strip shows your text this long before it is sent
+PUSH_KEY = config.get("listen", "push_key", "control+option+space")
+PUSH_TAIL = 7  # frames still kept after the key is let go (210 ms): the end of the last word
+PUSH_FRAMES_MIN = round(0.3 * 1000 / FRAME_MS)  # a shorter press is a slip, not speech
 REPEATS = 3  # a phrase said this many times in a row is Whisper making things up ("chapter 9 chapter 9 ...")
 MODEL = config.get("listen", "model", "mlx-community/whisper-large-v3-turbo")
 # Words Whisper should expect; biases spelling, not content. This English word list pulls other languages
@@ -528,6 +534,62 @@ class MicBusy(Exception):
     pass
 
 
+MODIFIERS = {"control": "control", "ctrl": "control", "option": "option", "alt": "option", "opt": "option",
+             "shift": "shift", "command": "command", "cmd": "command"}
+
+
+def push_key(text: str) -> str:
+    """The key as the helper wants it: "Ctrl + Alt + Space" becomes "control+option+space". Raises ValueError for a
+    key that would take away normal typing: everything but F1 to F20 needs control, option or command."""
+    parts = [p.strip().lower() for p in text.split("+")]
+    mods, key = parts[:-1], parts[-1]
+    if not key or key in MODIFIERS or any(m not in MODIFIERS for m in mods):
+        raise ValueError(f"push_key should be like control+option+space, not {text!r}")
+    mods = [m for m in ("control", "option", "shift", "command") if m in {MODIFIERS[x] for x in mods}]
+    if not re.fullmatch(r"f([1-9]|1\d|20)", key) and not set(mods) & {"control", "option", "command"}:
+        raise ValueError(f"push_key {text!r} would take away a key you type with; add control, option or command")
+    return "+".join([*mods, key])
+
+
+class Push:
+    """A turn in push-to-talk: everything the mic hears between key down and key up. "down" and "up" travel in the
+    same queue as the sound, so a press while Whisper was busy is still heard, in the right order."""
+
+    def __init__(self) -> None:
+        self.held = False
+        self.turn: list[np.ndarray] = []
+        self.tail = 0
+        self.wait_up = False  # a turn ended at MAX_TURN_S with the key still down
+
+    @property
+    def active(self) -> bool:
+        return bool(self.turn)
+
+    def key(self, word: str) -> None:
+        self.held = word == "down"
+        if not self.held:
+            self.wait_up = False
+
+    def frame(self, f: np.ndarray, before) -> str:
+        """One frame of sound: "idle", "start", "more" or "end" (then take() has the turn). before: the frames
+        from just before the key went down, because you may start talking a moment too early."""
+        if not self.turn:
+            if not self.held or self.wait_up:
+                return "idle"
+            self.turn, self.tail = [*before, f], 0
+            return "start"
+        self.turn.append(f)
+        self.tail = 0 if self.held else self.tail + 1
+        if len(self.turn) * FRAME >= MAX_TURN_S * SR:
+            self.wait_up = self.held
+            return "end"
+        return "end" if self.tail >= PUSH_TAIL else "more"
+
+    def take(self) -> list[np.ndarray]:
+        turn, self.turn = self.turn, []
+        return turn
+
+
 def lock_mic():
     """One listener on the mic at a time: a second quack would hear the same voice and type it twice.
     The lock goes with the process (also when it is killed), so a crash never leaves it behind."""
@@ -667,6 +729,13 @@ def run(args) -> None:
     music = Music()
     uses_mic = not (args.file or args.inject)
     lock = None
+    push = key = None
+    if args.mode == "push" and not args.file:
+        try:
+            push, key = Push(), push_key(args.push_key)
+        except ValueError as e:
+            log(f"push-to-talk: {e}")
+            sys.exit(2)
     if uses_mic:
         try:
             lock = lock_mic()
@@ -675,10 +744,17 @@ def run(args) -> None:
             sys.exit(3)
     session = os.environ.get("QUACK_SESSION", "")
     state = SESSIONS / session if re.fullmatch(r"[A-Za-z0-9_.-]+", session) else None
-    strip = strip_app.start(args.strip and not args.file)
+    strip = strip_app.start(args.strip and not args.file, for_key=bool(push))
+    q: "queue.Queue[np.ndarray | str | None]" = queue.Queue()
+    if push and (problem := strip.reserve_key(key, q.put)):
+        # Never fall back to an open mic: you asked for one that is closed until you press the key.
+        log(f"push-to-talk does not work: {problem}")
+        strip.stop()
+        if lock:
+            lock.close()
+        sys.exit(2)
     sender = Sender(args.target, args.dry_run, state, strip)
     whisper = Transcriber(args.model, args.language, args.prompt)
-    q: "queue.Queue[np.ndarray | None]" = queue.Queue()
 
     stream = None
     if args.file:
@@ -705,7 +781,7 @@ def run(args) -> None:
     turn: list[np.ndarray] = []
     run_speech = silent = 0
     echo = 200.0  # running loudness of our own reply coming back through the mic
-    log("listening" + (f", sending to tmux pane {args.target}" if args.target else ", dry run"))
+    log((f"hold {key} to talk" if push else "listening") + (f", sending to tmux pane {args.target}" if args.target else ", dry run"))
 
     try:
         while True:
@@ -725,13 +801,35 @@ def run(args) -> None:
                 continue
             if f is None:
                 break
+            if isinstance(f, str):  # the push-to-talk key
+                push.key(f)
+                continue
             rms = float(np.sqrt(np.mean(f.astype(np.float32) ** 2)))
             speech = vad.is_speech(f.tobytes(), SR)
             talking_back = speaker.speaking()
-            music.tick(talking_back, bool(turn))
-            sender.tick(bool(turn), run_speech > 0)
+            in_turn = push.active if push else bool(turn)
+            music.tick(talking_back, in_turn)
+            sender.tick(in_turn, run_speech > 0)
 
-            if not turn:
+            if push:
+                if not strip.alive:
+                    log("push-to-talk stopped working: its helper quit. Start quack again.")
+                    break
+                step = push.frame(f, [] if talking_back or speaker.in_tail() else list(pre))
+                if step == "idle":
+                    pre.append(f)
+                    continue
+                if step == "start":
+                    if talking_back:
+                        speaker.stop()
+                        log("(interrupted the reply)")
+                    music.down()
+                    if not paused:
+                        sender.turn_started()
+                if step != "end":
+                    continue
+                turn = push.take()
+            elif not turn:
                 pre.append(f)
                 if speaker.in_tail() and not talking_back:
                     run_speech = 0
@@ -764,24 +862,28 @@ def run(args) -> None:
                         sender.turn_started()
                 continue
 
-            turn.append(f)
-            silent = 0 if speech else silent + 1
-            if silent < END_FRAMES and len(turn) * FRAME < MAX_TURN_S * SR:
-                continue
+            if not push:
+                turn.append(f)
+                silent = 0 if speech else silent + 1
+                if silent < END_FRAMES and len(turn) * FRAME < MAX_TURN_S * SR:
+                    continue
 
             audio = np.concatenate(turn).astype(np.float32) / 32768.0
+            # a turn without the frames that are always in it: before you started and after you stopped
+            spoken_s = len(audio) / SR - (PUSH_TAIL if push else END_FRAMES) * FRAME_MS / 1000
             turn, run_speech = [], 0
             music.turn_done()
             was_barge, barged = barged, False
+            slip = spoken_s - len(pre) * FRAME_MS / 1000 < PUSH_FRAMES_MIN * FRAME_MS / 1000 if push else spoken_s < MIN_SPEECH_S
             pre.clear()
-            if len(audio) / SR - END_FRAMES * FRAME_MS / 1000 < MIN_SPEECH_S:
+            if slip:
                 if not sender.pending:
                     strip.show("hide")
                 continue
             if not (paused or sender.pending):
                 strip.show("transcribing")
             text = whisper.text(audio)
-            if not args.file:  # drop what queued up while Whisper ran, except the newest 300 ms
+            if not args.file and not push:  # drop what queued up while Whisper ran, except the newest 300 ms
                 while q.qsize() > PREROLL:
                     q.get_nowait()
             action, why = decide(text, during_reply=during_reply, was_barge=was_barge, prompt=args.prompt)
@@ -828,6 +930,8 @@ def main() -> None:
     p.add_argument("--model", default=MODEL)
     p.add_argument("--prompt", default=None,
                    help="words Whisper should expect, best a short sentence in your language ('' for none)")
+    p.add_argument("--mode", default=config.get("listen", "mode", "open"), help="open: the mic listens all the time; push: only while you hold --push-key")
+    p.add_argument("--push-key", default=PUSH_KEY, help="the key for --mode push, e.g. control+option+space or f13")
     p.add_argument("--vad", type=int, default=config.get("listen", "vad", 3), choices=[0, 1, 2, 3], help="webrtcvad aggressiveness")
     p.add_argument("--no-barge-in", dest="barge_in", action="store_false", default=config.get("listen", "barge_in", True),
                    help="do not listen while a reply is spoken (use with speakers if echo is a problem)")
@@ -840,6 +944,8 @@ def main() -> None:
     p.add_argument("--inject", metavar="FOLDER",
                    help="demo and test input: no microphone; .wav files moved into FOLDER are heard as speech")
     args = p.parse_args()
+    if args.mode not in ("open", "push"):  # a typo must not open the mic
+        p.error(f'mode should be "open" or "push", not {args.mode!r}')
     if args.prompt is None:
         args.prompt = default_prompt(args.language)
     # The tmux pane closing (terminal closed) sends SIGHUP: leave through the finally blocks, so the

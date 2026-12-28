@@ -17,6 +17,8 @@ skip = []                     # regular expressions for text shown but not spoke
                               # more patterns go in the same list, on one line: ['first', 'second']
 
 [listen]
+mode = "open"                 # "push": push-to-talk, the mic is only heard while you hold push_key
+push_key = "control+option+space"  # with control, option or command, or one of f1 to f20
 language = ""                 # "" detects the language; "en" or "nl" forces one
 prompt = "Claude Code, GitHub, pull request, commit, branch, terminal."  # words Whisper should expect
                               # other languages: a short sentence in that language works best, e.g.
