@@ -15,7 +15,8 @@ case "${1:-}" in
     # QUACK_OPTS is split into words on purpose: "--language nl --no-aec".
     # shellcheck disable=SC2086
     uv run --quiet --project "$QUACK_DIR" quack-listen --target "$QUACK_TARGET" ${QUACK_OPTS:-}
-    if [ $? = 3 ]; then
+    CODE=$?
+    if [ $CODE = 3 ]; then
       echo "No voice in this quack: another quack already listens to the mic (see above)."
       echo "Claude above works with the keyboard. Close the other quack, then start this one again for voice."
     fi

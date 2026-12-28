@@ -3,13 +3,19 @@
 //   stdin    one JSON object per line: {"state": "...", "text": "...", "id": 3, "hold": 1.5}
 //              listening | transcribing | pending | held | typed | sent | cancelled | hide
 //              pending: text that is sent after "hold" seconds (0: the countdown waits, you are talking)
-//   stdout   "ready" once, then "cancel <id>" when a pending text is clicked
+//              hotkey: reserves the push-to-talk key in "text", e.g. "control+option+space"
+//   stdout   "ready" once, then "cancel <id>" when a pending text is clicked;
+//            "hotkey ok", "hotkey taken" or "hotkey unknown", then "down" and "up" when that key goes down and up
+//
+// The key is a Carbon hot key: macOS tells this helper about that one combination only, so it needs no
+// permission and sees nothing else you type.
 //
 // It never becomes the active app and never takes the keyboard. Only a pending text can be clicked; in every
 // other state clicks go through to what is below. It quits when stdin closes, so it ends with the listener.
 // Build: swiftc -O -o build/quack-strip strip/main.swift (bin/quack does it when needed).
 
 import AppKit
+import Carbon.HIToolbox
 
 struct Message: Decodable {
     var state: String
@@ -145,6 +151,42 @@ final class Strip {
     }
 }
 
+func say(_ line: String) {
+    print(line)
+    fflush(stdout)
+}
+
+/// The push-to-talk key, held while you talk.
+enum HotKey {
+    static let modifiers = ["control": controlKey, "option": optionKey, "shift": shiftKey, "command": cmdKey]
+    static let keys: [String: Int] = [
+        "space": kVK_Space, "return": kVK_Return, "tab": kVK_Tab, "escape": kVK_Escape,
+        "a": kVK_ANSI_A, "b": kVK_ANSI_B, "c": kVK_ANSI_C, "d": kVK_ANSI_D, "e": kVK_ANSI_E, "f": kVK_ANSI_F,
+        "g": kVK_ANSI_G, "h": kVK_ANSI_H, "i": kVK_ANSI_I, "j": kVK_ANSI_J, "k": kVK_ANSI_K, "l": kVK_ANSI_L,
+        "m": kVK_ANSI_M, "n": kVK_ANSI_N, "o": kVK_ANSI_O, "p": kVK_ANSI_P, "q": kVK_ANSI_Q, "r": kVK_ANSI_R,
+        "s": kVK_ANSI_S, "t": kVK_ANSI_T, "u": kVK_ANSI_U, "v": kVK_ANSI_V, "w": kVK_ANSI_W, "x": kVK_ANSI_X,
+        "y": kVK_ANSI_Y, "z": kVK_ANSI_Z,
+        "f1": kVK_F1, "f2": kVK_F2, "f3": kVK_F3, "f4": kVK_F4, "f5": kVK_F5, "f6": kVK_F6, "f7": kVK_F7,
+        "f8": kVK_F8, "f9": kVK_F9, "f10": kVK_F10, "f11": kVK_F11, "f12": kVK_F12, "f13": kVK_F13,
+        "f14": kVK_F14, "f15": kVK_F15, "f16": kVK_F16, "f17": kVK_F17, "f18": kVK_F18, "f19": kVK_F19, "f20": kVK_F20,
+    ]
+    private static var reference: EventHotKeyRef?
+
+    static func reserve(_ text: String) {
+        let parts = text.split(separator: "+").map(String.init)
+        guard reference == nil, let last = parts.last, let key = keys[last], parts.dropLast().allSatisfy({ modifiers[$0] != nil }) else { return say("hotkey unknown") }
+        var types = [kEventHotKeyPressed, kEventHotKeyReleased].map { EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0)) }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            say(GetEventKind(event) == UInt32(kEventHotKeyPressed) ? "down" : "up")
+            return noErr
+        }, types.count, &types, nil, nil)
+        let flags = parts.dropLast().reduce(0) { $0 | modifiers[$1]! }
+        let status = RegisterEventHotKey(UInt32(key), UInt32(flags), EventHotKeyID(signature: 0x5155_434B, id: 1),
+                                         GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &reference)
+        say(status == noErr ? "hotkey ok" : "hotkey taken")
+    }
+}
+
 /// Started from a terminal that is in front, macOS makes a new accessory app the active one, and your typing
 /// would stop reaching the terminal. So launch as an app that cannot be active, become an accessory (which may
 /// show windows) only after launch, and hand the focus back if macOS activates it anyway.
@@ -169,7 +211,7 @@ let strip = Strip()
 Thread.detachNewThread {
     while let line = readLine() {
         guard let m = try? JSONDecoder().decode(Message.self, from: Data(line.utf8)) else { continue }
-        DispatchQueue.main.async { strip.show(m) }
+        DispatchQueue.main.async { m.state == "hotkey" ? HotKey.reserve(m.text ?? "") : strip.show(m) }
     }
     exit(0)
 }
